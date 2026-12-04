@@ -1,0 +1,3 @@
+Updates inside Tern: no more downloading APKs
+Every tab gets a real preview in the tab overview
+Sites that fail to load show Tern's own page with Try again
