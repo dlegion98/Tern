@@ -409,14 +409,19 @@ final class Panels {
     /** A short label above the bar, e.g. the tab you just swiped to. */
     void flash(String text) {
         if (flashChip != null) MainActivity.detach(flashChip);
-        final TextView t = Ui.single(Ui.text(a, text, 14, Ui.TEXT, true));
-        t.setMaxWidth(Ui.dp(280));
+        // longer messages wrap onto a second line instead of being cut off
+        final TextView t = Ui.text(a, text, 14, Ui.TEXT, true);
+        t.setMaxLines(2);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setMaxWidth(Math.min(Ui.dp(340), a.getResources().getDisplayMetrics().widthPixels - Ui.dp(32)));
         t.setGravity(Gravity.CENTER);
-        t.setPadding(Ui.dp(18), 0, Ui.dp(18), 0);
+        t.setMinHeight(Ui.dp(40));
+        t.setPadding(Ui.dp(18), Ui.dp(9), Ui.dp(18), Ui.dp(9));
         t.setBackground(Ui.glass(20, 0.94f));
         t.setElevation(Ui.dp(10));
-        FrameLayout.LayoutParams lp = Ui.flp(-2, Ui.dp(40), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.bottomMargin = a.barInset() + Ui.dp(4);
+        FrameLayout.LayoutParams lp = Ui.flp(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        // never on top of a snackbar: sit just above it
+        lp.bottomMargin = a.barInset() + Ui.dp(4) + (snack != null && snack.getParent() != null ? Math.max(snack.getHeight(), Ui.dp(52)) + Ui.dp(8) : 0);
         a.chipLayer.addView(t, lp);
         flashChip = t;
         t.setAlpha(0f);
@@ -428,7 +433,7 @@ final class Panels {
                 t.animate().alpha(0f).setDuration(Ui.d(220)).withEndAction(new Runnable() { public void run() { MainActivity.detach(t); } }).start();
                 flashChip = null;
             }
-        }, 1100);
+        }, Math.min(3500, 1100 + Math.max(0, text.length() - 18) * 45));   // time to read it: short ones go quickly
     }
 
     private ImageView iconImage(Bitmap b, int sizeDp) {
@@ -689,7 +694,7 @@ final class Panels {
     /** Bottom sheet on phones, centred card on wide screens. */
     View sheet(View content) {
         final FrameLayout wrap = new FrameLayout(a);
-        View scrim = new View(a);
+        final View scrim = new View(a);
         scrim.setBackgroundColor(Ui.dark ? 0x99000000 : 0x59000000);
         wrap.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
         scrim.setClickable(true);
@@ -754,7 +759,13 @@ final class Panels {
                             t0 = downAt[0];
                             float dy = e.getRawY() - y0;
                             if (!dragging && dy > Ui.dp(10) && fsv.getScrollY() == 0) dragging = true;
-                            if (dragging) { fsv.setTranslationY(Math.max(0, dy)); last = e.getRawY(); return true; }
+                            if (dragging) {
+                                fsv.setTranslationY(Math.max(0, dy));
+                                // the dimmed page behind brightens as the sheet goes, like iOS
+                                scrim.setAlpha(1f - Math.min(1f, Math.max(0, dy) / Math.max(1f, fsv.getHeight())));
+                                last = e.getRawY();
+                                return true;
+                            }
                             return false;
                         }
                         case MotionEvent.ACTION_UP:
@@ -764,9 +775,13 @@ final class Panels {
                             float dy = e.getRawY() - y0;
                             float speed = dy / Math.max(1, System.currentTimeMillis() - t0);
                             if (dy > Ui.dp(110) || (speed > 0.9f && dy > Ui.dp(30))) {
+                                scrim.animate().alpha(0f).setDuration(Ui.d(220)).start();
                                 fsv.animate().translationY(fsv.getHeight() + Ui.dp(40)).setDuration(Ui.d(220)).setInterpolator(Ui.iosOut())
                                         .withEndAction(new Runnable() { public void run() { a.removeOverlayNow(wrap); } }).start();
-                            } else fsv.animate().translationY(0).setDuration(Ui.d(380)).setInterpolator(Ui.spring()).start();
+                            } else {
+                                scrim.animate().alpha(1f).setDuration(Ui.d(240)).start();
+                                fsv.animate().translationY(0).setDuration(Ui.d(380)).setInterpolator(Ui.spring()).start();
+                            }
                             return true;
                     }
                     return false;
@@ -838,6 +853,11 @@ final class Panels {
 
     void onOverlayClosed(View v) {
         a.assistant.overlayClosed(v);
+        if (v == findWrap) {
+            if (findWeb != null) { findWeb.clearMatches(); findWeb.setFindListener(null); }
+            findWrap = null;
+            findWeb = null;
+        }
         if (v == categoryView) { categoryView = null; openCategory = null; }
         if (v.getTag() instanceof Object[] && ((Object[]) v.getTag()).length == 2 && "ext".equals(((Object[]) v.getTag())[0])) {
             a.extRt.closePage((WebView) ((Object[]) v.getTag())[1]);
@@ -2159,7 +2179,7 @@ final class Panels {
                 if (from.tabs.isEmpty()) a.store.newTab(from, Store.HOME);
                 if (t.id.equals(from.currentTab)) from.currentTab = from.tabs.get(0).id;
                 others.get(w).tabs.add(t);
-                a.destroyWebView(t.id);
+                a.sleepWebView(t.id);   // keeps its back history in the new Space
                 a.paneTab[0] = from.current().id;
                 a.paneTab[1] = null;
                 a.layoutChrome();
@@ -2751,8 +2771,9 @@ final class Panels {
         clear.setVisibility(initial.isEmpty() ? View.GONE : View.VISIBLE);
         click(clear, new Runnable() { public void run() { in.setText(""); in.requestFocus(); } });
         box.addView(clear);
-        ImageButton mic = Ui.iconButton(a, R.drawable.ic_mic, Ui.MUTED, 0, 40, "Voice search");
+        final ImageButton mic = Ui.iconButton(a, R.drawable.ic_mic, Ui.MUTED, 0, 40, "Voice search");
         mic.setPadding(Ui.dp(9), Ui.dp(9), Ui.dp(9), Ui.dp(9));
+        mic.setVisibility(initial.isEmpty() ? View.VISIBLE : View.GONE);
         click(mic, new Runnable() { public void run() { a.voiceSearch(); } });
         box.addView(mic);
         TextView cancel = Ui.text(a, "Cancel", 14, a.accent(), true);
@@ -2908,6 +2929,7 @@ final class Panels {
                 if (completing[0]) return;
                 String typed = e.toString();
                 clear.setVisibility(typed.isEmpty() ? View.GONE : View.VISIBLE);
+                mic.setVisibility(typed.isEmpty() ? View.VISIBLE : View.GONE);   // like Safari: the mic makes way for ✕ while you type
                 if (!typed.equals(startText)) { draft = typed; draftAt = System.currentTimeMillis(); }
                 boolean grew = inserted[0];   // typed (or pasted) something, rather than deleting
                 rebuild.run();
@@ -3724,8 +3746,11 @@ final class Panels {
         sp.edit().putString("seenVersion", v).apply();
         if (!force && (seen.isEmpty() || seen.equals(v) || !sp.getBoolean("showWhatsNew", true))) return;   // first install, nothing new, or turned off
         String[][] items = {
-                {"Updates inside Tern", "No more downloading APKs: Tern checks for new versions, downloads them in the background and offers to install. Settings › Updates."},
-                {"Better tab previews", "Every tab gets a real preview, kept after the app closes, and sites that fail to load get Tern's own page."}};
+                {"Tabs remember where they've been", "Undo after closing a tab puts it back in its place with its back history. Tabs that sleep to save memory, switch between light and dark, or move to another Space keep their history too."},
+                {"Music keeps playing", "With lots of tabs open, Tern no longer puts a tab to sleep while it's playing or while you're halfway through typing in it."},
+                {"Easier to read messages", "Longer messages wrap instead of getting cut off, stay up long enough to read and no longer sit on top of Undo bars, which also fit better on the folded screen."},
+                {"Smoother sheets and search", "The page brightens as you drag a sheet down, and the mic steps aside for ✕ while you type in the search bar."},
+                {"Small fixes", "Closing Find in page with Back clears the highlights. \"Download again?\" only asks if you still have the file, and Open it opens the file. Updates download and install more reliably, and leaving the app is a little quicker."}};
         LinearLayout c = Ui.col(a);
         c.addView(Ui.text(a, "What's new in Tern " + v, 20, Ui.TEXT, true));
         for (String[] it : items) {
@@ -5586,9 +5611,14 @@ final class Panels {
 
     void findText(String q) { lastFind = q; findBar(); }
 
+    /** The open find bar and its page: however it closes (Back, ✕, Esc) the highlights go with it. */
+    private View findWrap;
+    private WebView findWeb;
+
     void findBar() {
         final WebView w = a.currentWebView();
         if (w == null) return;
+        if (findWrap != null && a.overlays.contains(findWrap)) a.removeOverlayNow(findWrap);
         final LinearLayout bar = Ui.row(a);
         bar.setPadding(Ui.dp(14), 0, Ui.dp(4), 0);
         bar.setBackground(Ui.round(Ui.SURFACE, 26));
@@ -5635,7 +5665,9 @@ final class Panels {
         });
         click(up, new Runnable() { public void run() { a.hideKeyboard(); w.findNext(false); } });
         click(down, new Runnable() { public void run() { a.hideKeyboard(); w.findNext(true); } });
-        click(close, new Runnable() { public void run() { w.clearMatches(); a.removeOverlay(wrap); } });
+        click(close, new Runnable() { public void run() { a.removeOverlay(wrap); } });
+        findWrap = wrap;
+        findWeb = w;
         // the find bar must not block page touches, so it lives in the overlay without a scrim
         wrap.setClickable(false);
         wrap.setTag("noblur");
@@ -6667,12 +6699,19 @@ final class Panels {
         bar.setPadding(Ui.dp(18), 0, Ui.dp(6), 0);
         bar.setBackground(Ui.round(0xF01C1C1F, 26));
         bar.setElevation(Ui.dp(8));
-        bar.addView(Ui.text(a, text, 14, 0xFFF2F2F3, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView st = Ui.text(a, text, 14, 0xFFF2F2F3, false);
+        st.setMaxLines(3);
+        st.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        st.setPadding(0, Ui.dp(12), 0, Ui.dp(12));
+        bar.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
+        bar.setMinimumHeight(Ui.dp(52));
+        bar.setGravity(Gravity.CENTER_VERTICAL);
         TextView act = Ui.text(a, action, 14, Ui.SPACE_COLORS[0], true);
         act.setPadding(Ui.dp(14), Ui.dp(14), Ui.dp(14), Ui.dp(14));
         click(act, new Runnable() { public void run() { View h = (View) bar.getParent(); MainActivity.detach(h instanceof FrameLayout && h != a.chipLayer ? h : bar); if (snack == h) snack = null; r.run(); } });
         bar.addView(act);
-        FrameLayout.LayoutParams lp = Ui.flp(-1, Ui.dp(52), Gravity.BOTTOM);
+        // taller when the message needs more than one line (the folded cover screen is narrow)
+        FrameLayout.LayoutParams lp = Ui.flp(-1, -2, Gravity.BOTTOM);
         lp.setMargins(Ui.dp(12), 0, Ui.dp(12), a.barInset());
         a.chipLayer.addView(bar, lp);
         snack = bar;
@@ -6689,7 +6728,7 @@ final class Panels {
         bar.setClipToOutline(true);
         a.chipLayer.removeView(bar);
         FrameLayout holderF = new FrameLayout(a);
-        holderF.addView(bar, new FrameLayout.LayoutParams(-1, -1));
+        holderF.addView(bar, new FrameLayout.LayoutParams(-1, -2));
         holderF.addView(tf, new FrameLayout.LayoutParams(-1, -1));
         holderF.setClipToOutline(true);
         holderF.setBackground(Ui.round(0x00000000, 26));

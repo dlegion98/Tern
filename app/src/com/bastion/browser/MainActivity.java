@@ -257,8 +257,6 @@ public class MainActivity extends Activity implements SensorEventListener {
         CookieManager.getInstance().flush();
         if (account != null) account.maybeSync();
         if (sync != null) sync.auto();
-        Store.Tab ct = currentTab();
-        if (ct != null) feat.captureThumb(ct.id);
         String playingTab = playingTab();
         if (store.bgPlay && playingTab != null && !inPip) {
             // keep the page running and show a media notification
@@ -832,7 +830,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             WebView w = webviews.get(id);
             Store.Tab t = store.findTab(id);
             if (t != null && w != null && w.getUrl() != null && !w.getUrl().startsWith("about:")) t.url = w.getUrl();
-            destroyWebView(id);
+            sleepWebView(id);   // rebuilt in the new theme, with its back history
         }
         layoutChrome();
     }
@@ -1747,22 +1745,30 @@ public class MainActivity extends Activity implements SensorEventListener {
         ui.post(new Runnable() { public void run() { island.render(); } });
         Store.Space s = store.spaceOf(t);
         if (s == null) return;
-        int i = s.tabs.indexOf(t);
+        final int i = s.tabs.indexOf(t);
+        final android.os.Bundle history = quiet ? null : tabState(t.id);
+        final String opener = openedBy.get(t.id);
         s.tabs.remove(t);
         extRt.onTabRemoved(t, webviews.get(t.id));
         destroyWebView(t.id);
         feat.forgetThumb(t.id);
-        mediaPlaying.remove(t.id);
         forgetIfClosed(t.url);
         if (!quiet && !Store.HOME.equals(t.url)) {
             final String closedUrl = t.url;
             final Store.Space closedIn = s;
+            final Store.Tab closed = t;
             panels.snackbar("Tab closed", "Undo", new Runnable() {
                 public void run() {
                     int si = store.spaces.indexOf(closedIn);
                     if (si >= 0 && si != store.currentSpace) switchSpace(si);
                     if (!store.archive.isEmpty() && closedUrl.equals(store.archive.get(0).url)) store.archive.remove(0);
-                    openTab(closedUrl, false);
+                    if (si < 0 || store.findTab(closed.id) != null) { openTab(closedUrl, false); return; }
+                    // the same tab comes back where it was, with its back history
+                    closedIn.tabs.add(Math.max(0, Math.min(i, closedIn.tabs.size())), closed);
+                    if (opener != null) openedBy.put(closed.id, opener);
+                    if (history != null) sleptState.put(closed.id, history);
+                    extRt.onTabCreated(closed);
+                    selectTab(closed);
                 }
             });
         }
@@ -1969,28 +1975,50 @@ public class MainActivity extends Activity implements SensorEventListener {
         WebView w = webviews.get(t.id);
         if (w != null) return w;
         w = createWebView(t);
-        if (!Store.HOME.equals(t.url)) w.loadUrl(t.url);
+        // a tab that was put to sleep (or closed and brought back with Undo) gets its back / forward history back
+        android.os.Bundle st = sleptState.remove(t.id);
+        boolean restored = false;
+        if (st != null) { try { restored = w.restoreState(st) != null; } catch (Exception ignored) {} }
+        if (restored && w.getUrl() != null && !Store.HOME.equals(t.url) && !sameUrl(w.getUrl()).equals(sameUrl(t.url))) restored = false;   // it was sent somewhere new meanwhile
+        if (!restored && !Store.HOME.equals(t.url)) w.loadUrl(t.url);
         trimLive();
         return w;
     }
 
+    /** Back / forward history of tabs whose page was let go to save memory, kept so they come back as they were. */
+    final java.util.LinkedHashMap<String, android.os.Bundle> sleptState = new java.util.LinkedHashMap<String, android.os.Bundle>() {
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, android.os.Bundle> e) { return size() > 60; }
+    };
+
+    /** The page's history, or null if there's no page or it can't be saved. */
+    android.os.Bundle tabState(String id) {
+        WebView w = webviews.get(id);
+        if (w == null) return null;
+        android.os.Bundle b = new android.os.Bundle();
+        try { return w.saveState(b) == null ? null : b; } catch (Exception e) { return null; }
+    }
+
+    /** Lets go of a tab's page but keeps its history, so returning to it is like it never left. */
+    void sleepWebView(String id) {
+        android.os.Bundle b = tabState(id);
+        destroyWebView(id);
+        if (b != null && store.findTab(id) != null) sleptState.put(id, b);
+    }
+
     private void trimLive() {
         if (webviews.size() <= MAX_LIVE) return;
-        Iterator<Map.Entry<String, WebView>> it = webviews.entrySet().iterator();
-        while (webviews.size() > MAX_LIVE && it.hasNext()) {
-            Map.Entry<String, WebView> e = it.next();
-            String id = e.getKey();
-            if (id.equals(paneTab[0]) || id.equals(paneTab[1])) continue;
-            WebView w = e.getValue();
-            it.remove();
-            detach(w);
-            w.destroy();
+        // least recently used first; never a tab that's playing, or one with something typed and not yet sent
+        for (String id : new ArrayList<>(webviews.keySet())) {
+            if (webviews.size() <= MAX_LIVE) break;
+            if (id.equals(paneTab[0]) || id.equals(paneTab[1]) || Boolean.TRUE.equals(mediaPlaying.get(id)) || dirtyTabs.contains(id)) continue;
+            sleepWebView(id);
         }
     }
 
     void destroyWebView(String id) {
         WebView w0 = webviews.get(id);
         if (w0 != null && w0.getScrollY() > 0) savedScroll.put(id, w0.getScrollY());
+        sleptState.remove(id);
         WebView w = webviews.remove(id);
         if (w != null) { detach(w); w.destroy(); }
         stats.remove(id);
@@ -2757,11 +2785,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         // (29) already downloaded this? ask before making a second copy
         if (!confirmedRisky.contains("again:" + url)) for (Store.Item it : store.downloads) {
-            if (url.equals(it.url)) {
+            if (url.equals(it.url) && downloadStillThere(it)) {   // only if you still have it: a failed or deleted one just downloads
+                final Store.Item fit = it;
                 new android.app.AlertDialog.Builder(this, Ui.dialogTheme()).setTitle("Download again?")
                         .setMessage("You downloaded " + it.title + " before.")
                         .setPositiveButton("Download again", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) { confirmedRisky.add("again:" + url); download(url, ua, cd, mime); } })
-                        .setNeutralButton("Open it", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) { panels.libraryPage(0); } })
+                        .setNeutralButton("Open it", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) { openDownload(fit); } })
                         .setNegativeButton("Cancel", null).show();
                 return;
             }
@@ -2792,6 +2821,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         } catch (Exception e) {
             toast("Couldn't start the download");
         }
+    }
+
+    boolean downloadStillThere(Store.Item it) {
+        if ("local".equals(it.url)) return true;
+        try { return ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).getUriForDownloadedFile(Long.parseLong(it.extra)) != null; }
+        catch (Exception e) { return false; }
     }
 
     void openDownload(Store.Item it) {
@@ -2844,7 +2879,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             if (id.equals(paneTab[0]) || id.equals(paneTab[1]) || Boolean.TRUE.equals(mediaPlaying.get(id)) || dirtyTabs.contains(id)) continue;
             Store.Tab pt = store.findTab(id);
             if (pt != null && pt.pinned && level < android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE) continue;   // pinned tabs stay loaded
-            destroyWebView(id);
+            sleepWebView(id);
         }
     }
 

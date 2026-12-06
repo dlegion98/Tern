@@ -135,17 +135,30 @@ final class Updater {
         File[] old = dir.listFiles();
         if (old != null) for (File f : old) f.delete();
         File out = new File(dir, "Tern-" + code + ".apk");
+        // downloaded under a temporary name, so a dropped connection never leaves a half file that looks ready
+        File part = new File(dir, "Tern-" + code + ".part");
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         MessageDigest md = MessageDigest.getInstance("SHA-256");
-        try (InputStream in = c.getInputStream(); OutputStream o = new FileOutputStream(out)) {
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); md.update(buf, 0, n); }
+        long total = 0;
+        try {
+            int rc = c.getResponseCode();
+            if (rc != 200) throw new Exception("the download failed (server said " + rc + ")");
+            try (InputStream in = c.getInputStream(); OutputStream o = new FileOutputStream(part)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); md.update(buf, 0, n); total += n; }
+            }
+        } catch (Exception e) {
+            part.delete();
+            throw e.getMessage() != null && e.getMessage().startsWith("the download") ? e : new Exception("the download was interrupted");
         } finally { c.disconnect(); }
+        long expected = c.getContentLength();
+        if (expected > 0 && total != expected) { part.delete(); throw new Exception("the download was interrupted"); }
         String got = hex(md.digest());
-        if (!sha.isEmpty() && !sha.equals(got)) { out.delete(); throw new Exception("the download was damaged"); }
+        if (!sha.isEmpty() && !sha.equals(got)) { part.delete(); throw new Exception("the download was damaged"); }
+        if (!part.renameTo(out)) { part.delete(); throw new Exception("couldn't save the update"); }
         verify(out, code);
         JSONArray notes = j.optJSONArray("notes");
         p().edit().putString("file", out.getPath()).putLong("readyCode", code).putString("readyName", name)
@@ -188,6 +201,7 @@ final class Updater {
     }
 
     static final int REQ_UNKNOWN_SOURCES = 41;
+    private long installStarted;
 
     /** Installs the downloaded update. Tern closes and the new version replaces it. */
     void install() {
@@ -202,6 +216,9 @@ final class Updater {
             } catch (Exception e) { a.toast("Open Settings › Apps › Tern › Install unknown apps"); }
             return;
         }
+        // a second tap while the first is still installing would start a competing install
+        if (System.currentTimeMillis() - installStarted < 15000) { a.toast("Already updating…"); return; }
+        installStarted = System.currentTimeMillis();
         a.toast("Updating Tern…");
         a.store.save();
         new Thread(new Runnable() {
@@ -215,18 +232,24 @@ final class Updater {
                     if (Build.VERSION.SDK_INT >= 34) sp.setRequestUpdateOwnership(true);
                     int id = pi.createSession(sp);
                     PackageInstaller.Session s = pi.openSession(id);
-                    try (InputStream in = new FileInputStream(f); OutputStream o = s.openWrite("tern.apk", 0, f.length())) {
-                        byte[] buf = new byte[65536];
-                        int n;
-                        while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
-                        s.fsync(o);
+                    try {
+                        try (InputStream in = new FileInputStream(f); OutputStream o = s.openWrite("tern.apk", 0, f.length())) {
+                            byte[] buf = new byte[65536];
+                            int n;
+                            while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                            s.fsync(o);
+                        }
+                        Intent done = new Intent(a, InstallReceiver.class);
+                        int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                        s.commit(PendingIntent.getBroadcast(a, id, done, fl).getIntentSender());
+                        s.close();
+                    } catch (Exception e) {
+                        // don't leave a half-written install behind: the next try starts clean
+                        try { s.abandon(); } catch (Exception ignored) {}
+                        throw e;
                     }
-                    Intent done = new Intent(a, InstallReceiver.class);
-                    int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-                    s.commit(PendingIntent.getBroadcast(a, id, done, fl).getIntentSender());
-                    s.close();
                 } catch (final Exception e) {
-                    a.ui.post(new Runnable() { public void run() { a.toast("Couldn't install the update: " + e.getMessage()); } });
+                    a.ui.post(new Runnable() { public void run() { installStarted = 0; a.toast("Couldn't install the update: " + e.getMessage()); } });
                 }
             }
         }, "tern-install").start();
