@@ -1,5 +1,4 @@
-Liquid Glass is now Glass OS, inspired by Samsung's Fluid AI concept
-A glowing iridescent orb while pages load, and in a scoop at the top of every sheet
-Warm aura glow behind the start page
-Your greeting types itself in; lists pop in like bubbles
-Iridescent loading line, search field rim and current tab rim
+Every style now looks and feels like its company's own browser: Safari, Samsung Internet, Chrome, Xiaomi, Edge, Nothing, Glass OS
+Each style brings its browser's toolbar (unless you've arranged your own)
+Each style's own loading indicator: Chrome's wavy line, Edge's comet, Nothing's dots and more
+Each style's own start page, sheets, presses and list motion

@@ -95,6 +95,13 @@ final class Panels {
     static void click(View v, final Runnable r) {
         v.setClickable(true);
         v.setStateListAnimator(Ui.press());
+        // Material (Chrome): the ripple, round on icon buttons and clipped to the shape on everything else
+        if (Ui.style == Ui.MATERIAL && v.getForeground() == null) {
+            boolean icon = v instanceof android.widget.ImageButton;
+            android.content.res.ColorStateList rc = android.content.res.ColorStateList.valueOf(Ui.alpha(Ui.TEXT, 0.12f));
+            v.setForeground(new android.graphics.drawable.RippleDrawable(rc, null, icon ? null : new android.graphics.drawable.ColorDrawable(0xFFFFFFFF)));
+            if (!icon && v.getBackground() instanceof android.graphics.drawable.GradientDrawable) v.setClipToOutline(true);   // rounded rows keep a rounded ripple
+        }
         v.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { r.run(); } });
     }
 
@@ -271,7 +278,7 @@ final class Panels {
         String v = p.getString(unfolded ? "bar_unfolded" : "bar_folded", null);
         if (v == null) {
             // first time: start from the old layout, keeping the one toolbar shortcut you'd picked
-            v = unfolded ? BAR_UNFOLDED : BAR_FOLDED;
+            v = Styles.defaultBar(Ui.style)[unfolded ? 1 : 0];
             String[] old = {null, "share", "reader", "bookmark", "translate", "private", "screenshot", "find", "readlater", "forward", "newtab", "burn", "timemachine", "bookmarks", "zen", "menu"};
             int k = shortcut();
             if (k > 0 && k < old.length && !("," + v + ",").contains("," + old[k] + ",")) v = v.replace(",tabs", "," + old[k] + ",tabs");
@@ -283,7 +290,8 @@ final class Panels {
     }
 
     void saveBar(boolean unfolded, List<String> ids) {
-        a.getSharedPreferences("ui", 0).edit().putString(unfolded ? "bar_unfolded" : "bar_folded", android.text.TextUtils.join(",", ids)).apply();
+        // once you've arranged it yourself, changing style no longer replaces your toolbar
+        a.getSharedPreferences("ui", 0).edit().putString(unfolded ? "bar_unfolded" : "bar_folded", android.text.TextUtils.join(",", ids)).putBoolean("bar_custom", true).apply();
         a.layoutChrome();
     }
 
@@ -451,9 +459,9 @@ final class Panels {
                     body.addView(r);
                 }
                 body.addView(section(" "));
-                body.addView(valueRow("Reset the " + (unf[0] ? "unfolded" : "folded") + " toolbar", null, new Runnable() {
+                body.addView(valueRow("Reset the " + (unf[0] ? "unfolded" : "folded") + " toolbar", Ui.STYLES[Ui.style] + " default", new Runnable() {
                     public void run() {
-                        a.getSharedPreferences("ui", 0).edit().putString(unf[0] ? "bar_unfolded" : "bar_folded", unf[0] ? BAR_UNFOLDED : BAR_FOLDED).apply();
+                        a.getSharedPreferences("ui", 0).edit().putString(unf[0] ? "bar_unfolded" : "bar_folded", Styles.defaultBar(Ui.style)[unf[0] ? 1 : 0]).apply();
                         a.layoutChrome();
                         fill[0].run();
                     }
@@ -954,26 +962,15 @@ final class Panels {
         sv.setVerticalScrollBarEnabled(false);
         sv.setFillViewport(false);
         LinearLayout card = Ui.col(a);
-        final boolean glassOs = Ui.style == Ui.LIQUID;
-        card.setPadding(Ui.dp(20), Ui.dp(glassOs ? 1 : 12), Ui.dp(20), Ui.dp(24));
-        View handle;
-        LinearLayout.LayoutParams hp;
-        if (glassOs) {
-            handle = new Ui.Orb(a);   // Glass OS: the orb sits in a scoop carved out of the sheet's top edge
-            hp = Ui.lp(Ui.dp(22), Ui.dp(22));
-            hp.bottomMargin = Ui.dp(8);
-        } else {
-            handle = new View(a);
-            handle.setBackground(Ui.round(Ui.LINE2, 2));
-            hp = Ui.lp(Ui.dp(36), Ui.dp(4));
-            hp.bottomMargin = Ui.dp(14);
-        }
-        hp.gravity = Gravity.CENTER_HORIZONTAL;
-        card.addView(handle, hp);
+        // each style's own sheet: Safari's grabber, Chrome's drag handle, Nothing's dots, Glass OS's orb in its scoop…
+        card.setPadding(Ui.dp(20), Ui.dp(Ui.style == Ui.LIQUID ? 1 : Ui.style == Ui.MATERIAL ? 4 : 12), Ui.dp(20), Ui.dp(24));
+        LinearLayout.LayoutParams[] hpo = new LinearLayout.LayoutParams[1];
+        View handle = Styles.sheetHandle(a, hpo);
+        card.addView(handle, hpo[0]);
         card.addView(content, Ui.lp(-1, -2));
         sv.addView(card);
         FrameLayout.LayoutParams lp;
-        sv.setBackground(glassOs ? new Ui.GlassShape(Ui.alpha(Ui.CARD, Ui.dark ? 0.94f : 0.92f), Ui.dp(34), Ui.dp(20), false) : Ui.glass(34, Ui.dark ? 0.90f : 0.86f));
+        sv.setBackground(Styles.sheetBackground(a.wide));
         sv.setElevation(Ui.dp(18));
         sv.setClipToOutline(true);
         if (a.wide) {
@@ -981,19 +978,11 @@ final class Panels {
             lp.topMargin = lp.bottomMargin = Ui.dp(32);
         } else {
             lp = Ui.flp(-1, -2, Gravity.BOTTOM);
-            lp.setMargins(Ui.dp(8), Ui.dp(56), Ui.dp(8), Ui.dp(8));
+            Styles.sheetMargins(lp);
         }
         wrap.addView(sv, lp);
         // iOS sheet: rises from the bottom edge on a soft spring (a centred card on wide screens scales up instead)
-        if (a.wide) {
-            sv.setScaleX(0.92f);
-            sv.setScaleY(0.92f);
-            sv.setAlpha(0f);
-            sv.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(Ui.d(460)).setInterpolator(Ui.spring()).start();
-        } else {
-            sv.setTranslationY(a.getResources().getDisplayMetrics().heightPixels * 0.6f);
-            sv.animate().translationY(0).setDuration(Ui.d(520)).setInterpolator(Ui.spring()).start();
-        }
+        Styles.enter(sv, a.wide, a.getResources().getDisplayMetrics().heightPixels);
         scrim.setAlpha(0f);
         scrim.animate().alpha(1f).setDuration(Ui.d(280)).setInterpolator(Ui.iosEase()).start();
         sv.setClickable(true);
@@ -1046,6 +1035,24 @@ final class Panels {
     }
 
     private String lastHomeAnim;
+
+    /** Chrome's and Edge's big search box on the start page: tap to search. */
+    private View homeSearchBox(final Store.Tab tab) {
+        LinearLayout b = Ui.row(a);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(Ui.dp(18), 0, Ui.dp(10), 0);
+        b.setBackground(Ui.round(Ui.style == Ui.MATERIAL ? Ui.SURFACE2 : Ui.CARD, 28));
+        if (Ui.style == Ui.FLUENT) b.setBackground(Ui.roundStroke(Ui.CARD, 8, Ui.LINE2, 0.8f));
+        b.addView(Ui.icon(a, R.drawable.ic_search, Ui.MUTED, 20), Ui.lp(Ui.dp(20), Ui.dp(20)));
+        TextView t = Ui.text(a, "Search or type URL", 16, Ui.MUTED, false);
+        t.setPadding(Ui.dp(12), 0, 0, 0);
+        b.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageButton mic = Ui.iconButton(a, R.drawable.ic_mic, Ui.TEXT2, 0, 40, "Search by voice");
+        click(mic, new Runnable() { public void run() { a.voiceSearch(); } });
+        b.addView(mic, Ui.lp(Ui.dp(40), Ui.dp(40)));
+        click(b, new Runnable() { public void run() { commandBar(""); } });
+        return b;
+    }
 
     /** Full-screen page with a back button. */
     View page(String title, View body, View extra) {
@@ -1176,7 +1183,7 @@ final class Panels {
     private View urlPill() {
         LinearLayout p = Ui.row(a);
         p.setPadding(Ui.dp(2), 0, Ui.dp(2), 0);
-        p.setBackground(Ui.round(Ui.dark ? 0xFF2C2C2E : 0xFFE9E9EB, 22));
+        p.setBackground(Styles.pill(false));
         urlPillView = p;
         shieldChip = null;
         shieldCount = null;
@@ -1295,7 +1302,7 @@ final class Panels {
             n.animate().scaleX(1f).scaleY(1f).setDuration(Ui.d(420)).setInterpolator(Ui.bouncy()).start();
         }
         lastTabCount = count;
-        n.setBackground(Ui.roundStroke(0x00000000, 7, Ui.TEXT2, 1.8f));
+        n.setBackground(Styles.tabsFrame());
         f.addView(n, Ui.flp(Ui.dp(22), Ui.dp(22), Gravity.CENTER));
         f.setContentDescription("Tabs and Spaces. Long-press for a new tab");
         click(f, new Runnable() {
@@ -1723,7 +1730,7 @@ final class Panels {
                 : extPage != null ? extPage.name : term != null ? "🔍 " + term : (insecure ? "Not secure · " : "") + (Ui.host(url).isEmpty() ? url : Ui.host(url)));
         if (urlText != null) urlText.setTextColor(Store.HOME.equals(url) ? Ui.MUTED : insecure ? 0xFFFF453A : Ui.TEXT);
         if (urlPillView != null && urlPillView.getBackground() != null)
-            urlPillView.setBackground(Ui.round(priv ? (Ui.dark ? 0xFF2E2441 : 0xFFE6DEF7) : (Ui.dark ? 0xFF2C2C2E : 0xFFE9E9EB), 22));
+            urlPillView.setBackground(Styles.pill(priv));
         int[] s = t == null ? new int[3] : a.statsFor(t.id);
         boolean allowed = a.store.shieldAllow.contains(Ui.host(url)) || a.store.shieldLevel == 0;
         if (shieldCount != null) {
@@ -2604,20 +2611,44 @@ final class Panels {
         // greeting, like a phone's own home screen
         java.util.Calendar cal = java.util.Calendar.getInstance();
         int hr = cal.get(java.util.Calendar.HOUR_OF_DAY);
-        TextView hello = Ui.text(a, hr < 5 ? "Good night" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening", 30, Ui.TEXT, true);
-        hello.setLetterSpacing(-0.01f);
-        hello.setPadding(Ui.dp(4), Ui.dp(sideShowing ? 4 : 14), 0, 0);
+        String greet = hr < 5 ? "Good night" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+        // each browser's own start page header:
+        //   Safari: "Favourites"   Samsung Internet: a big centred title low in the "view area"   Chrome: a centred
+        //   wordmark over a big search box   Edge: a search box, then a smaller greeting   Nothing: a dot-matrix clock
+        final int sty = Ui.style;
+        boolean centred = sty == Ui.ONEUI || sty == Ui.MATERIAL || sty == Ui.NOTHING;
+        String head = sty == Ui.IOS ? "Favourites" : sty == Ui.MATERIAL ? "Tern"
+                : sty == Ui.NOTHING ? new java.text.SimpleDateFormat("HH:mm", Locale.UK).format(cal.getTime()) : greet;
+        TextView hello = Ui.text(a, head, sty == Ui.IOS ? 24 : sty == Ui.MATERIAL ? 46 : sty == Ui.NOTHING ? 64 : sty == Ui.ONEUI ? 32 : sty == Ui.FLUENT ? 24 : 30,
+                sty == Ui.MATERIAL ? a.accent() : Ui.TEXT, sty != Ui.MATERIAL);
+        if (sty == Ui.NOTHING) hello.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD));
+        hello.setLetterSpacing(sty == Ui.MATERIAL ? -0.02f : -0.01f);
+        if (centred) hello.setGravity(Gravity.CENTER);
+        int topPad = sideShowing ? 4 : sty == Ui.ONEUI ? 64 : sty == Ui.MATERIAL || sty == Ui.NOTHING ? 40 : 14;
+        hello.setPadding(Ui.dp(4), Ui.dp(topPad), 0, 0);
         LinearLayout helloRow = Ui.row(a);
         helloRow.setGravity(Gravity.CENTER_VERTICAL);
+        if (centred) helloRow.addView(new View(a), Ui.lp(Ui.dp(40), 1));   // balances the gear so the title stays centred
         if (hs("greeting")) helloRow.addView(hello, new LinearLayout.LayoutParams(0, -2, 1f));
         else helloRow.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
         ImageButton homeGear = Ui.iconButton(a, R.drawable.ic_settings, Ui.MUTED, 0, 40, "Settings");
         click(homeGear, new Runnable() { public void run() { settingsPage(); } });
         helloRow.addView(homeGear, Ui.lp(Ui.dp(40), Ui.dp(40)));
+        if (sty == Ui.FLUENT) c.addView(homeSearchBox(tab), Ui.margins(Ui.lp(-1, Ui.dp(48)), 0, 18, 0, 6));
         c.addView(helloRow, Ui.lp(-1, -2));
-        TextView today = Ui.text(a, new java.text.SimpleDateFormat("EEEE d MMMM", Locale.UK).format(cal.getTime()), 14, Ui.MUTED, false);
+        String dateText = new java.text.SimpleDateFormat(sty == Ui.NOTHING ? "EEE d MMM" : "EEEE d MMMM", Locale.UK).format(cal.getTime());
+        TextView today = Ui.text(a, sty == Ui.NOTHING ? "● " + dateText.toUpperCase(Locale.UK) : dateText, sty == Ui.NOTHING ? 13 : 14, Ui.MUTED, false);
+        if (sty == Ui.NOTHING) {
+            today.setTypeface(android.graphics.Typeface.MONOSPACE);
+            today.setLetterSpacing(0.1f);
+            android.text.SpannableString ds = new android.text.SpannableString(today.getText());
+            ds.setSpan(new android.text.style.ForegroundColorSpan(0xFFD71921), 0, 1, 0);
+            today.setText(ds);
+        }
         today.setPadding(Ui.dp(4), Ui.dp(4), 0, 0);
-        if (hs("greeting")) c.addView(today);
+        if (centred) today.setGravity(Gravity.CENTER);
+        if (hs("greeting") && sty != Ui.IOS && sty != Ui.MATERIAL) c.addView(today, Ui.lp(-1, -2));
+        if (sty == Ui.MATERIAL) c.addView(homeSearchBox(tab), Ui.margins(Ui.lp(-1, Ui.dp(56)), 0, 22, 0, 4));
         // quick picks for right now: a link you just copied, a tab you just closed, or a note that you're offline
         LinearLayout quick = Ui.row(a);
         final String copiedNow = a.feat.copiedLink();
@@ -2792,7 +2823,7 @@ final class Panels {
         click(sh, new Runnable() { public void run() { shieldSheet(); } });
         if (hs("shield")) c.addView(sh, Ui.margins(Ui.lp(-1, -2), 0, 26, 0, 0));
         // a new tab's page settles in, section by section (once per tab, not on every refresh)
-        if (!tab.id.equals(lastHomeAnim)) { lastHomeAnim = tab.id; Ui.stagger(c, 12, 35, 40); Ui.typeIn(hello); }
+        if (!tab.id.equals(lastHomeAnim)) { lastHomeAnim = tab.id; Ui.stagger(c, 12, 35, 40); Styles.headline(hello); }
         TextView edit = Ui.text(a, "Customise", 13, Ui.MUTED, false);
         edit.setGravity(Gravity.CENTER);
         edit.setPadding(0, Ui.dp(18), 0, Ui.dp(6));
@@ -4002,11 +4033,11 @@ final class Panels {
         sp.edit().putString("seenVersion", v).apply();
         if (!force && (seen.isEmpty() || seen.equals(v) || !sp.getBoolean("showWhatsNew", true))) return;   // first install, nothing new, or turned off
         String[][] items = {
-                {"Glass OS", "Liquid Glass is now Glass OS, inspired by Samsung's Fluid AI concept. Pick it in Settings › Appearance › Style."},
-                {"The orb", "A glowing iridescent ring that turns and breathes while a page loads, and sits in a scoop carved out of the top of every sheet."},
-                {"Warm auras", "Your start page glows with soft peach, coral and lavender light, with a breath of your accent."},
-                {"Fluid motion", "Your greeting types itself in, letter by letter out of a blur. Lists pop in like bubbles, the loading line shimmers in iridescent colours, and the search field and your current tab get an iridescent rim."},
-                {"Still here", "Lens switches, stretchy presses and toolbar buttons that follow your finger."}};
+                {"Every style, its own browser", "Each style in Settings › Appearance now looks, moves and feels like it was made by that company: iOS like Safari, One UI like Samsung Internet, Material You like Chrome, HyperOS like Xiaomi's browser, Fluent like Microsoft Edge, Nothing like Nothing OS, and Glass OS."},
+                {"Their toolbars", "Picking a style sets up its browser's toolbar (Samsung's back · forward · tabs · menu, Chrome's home · tabs · ⋮, Edge's new tab button…). Once you've arranged your own toolbar, styles leave it alone."},
+                {"Their loading", "Safari's thin line, Samsung's bar on a track, Chrome's wavy line with its stop dot, a glowing HyperOS line, Edge's travelling comet, Nothing's dots with a red head, and Glass OS's shimmer."},
+                {"Their start pages", "Safari's Favourites, Samsung's big title low on the screen, Chrome's wordmark and big search box, Edge's search box, Nothing's dot-matrix clock that types itself out."},
+                {"Their feel", "Each style presses, opens sheets and brings lists in its own way: Safari springs, Samsung's calm pop-ups, Chrome's ripples and edge-to-edge sheets, HyperOS's bounce, Edge's quick slides, Nothing's crisp blink."}};
         LinearLayout c = Ui.col(a);
         c.addView(Ui.text(a, "What's new in Tern " + v, 20, Ui.TEXT, true));
         for (String[] it : items) {
@@ -4567,7 +4598,10 @@ final class Panels {
             l.setGravity(Gravity.CENTER);
             l.setPadding(0, Ui.dp(6), 0, 0);
             cell.addView(l, Ui.lp(Ui.dp(84), -2));
-            cell.setContentDescription(Ui.STYLES[k] + " style. " + Ui.STYLE_NOTES[k] + (on ? ", selected" : ""));
+            TextView bl = Ui.single(Ui.text(a, Styles.browser(k), 10.5f, Ui.MUTED, false));
+            bl.setGravity(Gravity.CENTER);
+            cell.addView(bl, Ui.lp(Ui.dp(84), -2));
+            cell.setContentDescription(Ui.STYLES[k] + " style, " + Styles.browser(k) + ". " + Ui.STYLE_NOTES[k] + (on ? ", selected" : ""));
             click(cell, new Runnable() { public void run() { if (k != Ui.style) a.applyStyle(k); } });
             row.addView(cell, Ui.margins(Ui.lp(-2, -2), 0, 0, 6, 0));
         }

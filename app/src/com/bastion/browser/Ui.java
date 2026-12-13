@@ -703,16 +703,29 @@ final class Ui {
             s.addState(new int[0], up);
             return s;
         }
+        // each company's press: Safari shrinks and dims; Samsung barely moves; Chrome squeezes (with a ripple);
+        // Xiaomi squishes and bounces back; Edge just dims, quickly; Nothing blinks
+        float sc, al;
+        long dn, upMs;
+        android.animation.TimeInterpolator back;
+        switch (style) {
+            case ONEUI: sc = 0.97f; al = 0.82f; dn = 150; upMs = 320; back = iosEase(); break;
+            case MATERIAL: sc = 0.96f; al = 1f; dn = 120; upMs = 380; back = spring(); break;
+            case HYPER: sc = 0.92f; al = 0.85f; dn = 120; upMs = 560; back = new Spring(0.5f, 12f); break;
+            case FLUENT: sc = 1f; al = 0.7f; dn = 80; upMs = 160; back = iosEase(); break;
+            case NOTHING: sc = 1f; al = 0.4f; dn = 0; upMs = 120; back = new android.view.animation.LinearInterpolator(); break;
+            default: sc = 0.96f; al = 0.72f; dn = 110; upMs = 420; back = spring();
+        }
         android.animation.ObjectAnimator down = android.animation.ObjectAnimator.ofPropertyValuesHolder((Object) null,
-                android.animation.PropertyValuesHolder.ofFloat("scaleX", 0.96f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 0.96f),
-                android.animation.PropertyValuesHolder.ofFloat("alpha", 0.72f));
-        down.setDuration(d(110));
+                android.animation.PropertyValuesHolder.ofFloat("scaleX", sc), android.animation.PropertyValuesHolder.ofFloat("scaleY", sc),
+                android.animation.PropertyValuesHolder.ofFloat("alpha", al));
+        down.setDuration(d(dn));
         down.setInterpolator(iosEase());
         android.animation.ObjectAnimator up = android.animation.ObjectAnimator.ofPropertyValuesHolder((Object) null,
                 android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f),
                 android.animation.PropertyValuesHolder.ofFloat("alpha", 1f));
-        up.setDuration(d(420));
-        up.setInterpolator(spring());
+        up.setDuration(d(upMs));
+        up.setInterpolator(back);
         s.addState(new int[]{android.R.attr.state_pressed}, down);
         s.addState(new int[0], up);
         return s;
@@ -821,10 +834,24 @@ final class Ui {
         for (int i = 0; i < n; i++) {
             final View v = g.getChildAt(i);
             if (v.getVisibility() != View.VISIBLE) continue;
+            // each style's own list entrance
+            float ty, s0;
+            long ms, st = step;
+            android.animation.TimeInterpolator in;
+            switch (style) {
+                case LIQUID: ty = 22; s0 = 0.92f; ms = 620; in = bouncy(); break;
+                case ONEUI: ty = 0; s0 = 0.97f; ms = 360; in = iosEase(); break;
+                case MATERIAL: ty = 28; s0 = 1f; ms = 500; in = iosEase(); break;
+                case HYPER: ty = 30; s0 = 0.94f; ms = 640; in = bouncy(); break;
+                case FLUENT: ty = 10; s0 = 1f; ms = 240; in = iosEase(); st = step / 2; break;
+                case NOTHING: ty = 0; s0 = 1f; ms = 0; in = iosEase(); st = step + 10; break;   // rows switch on one by one
+                default: ty = 14; s0 = 1f; ms = 420; in = iosEase();
+            }
             v.setAlpha(0f);
-            v.setTranslationY(dp(style == LIQUID ? 22 : 14));
-            if (style == LIQUID) { v.setScaleX(0.92f); v.setScaleY(0.92f); }
-            v.animate().alpha(1f).translationY(0).scaleX(1f).scaleY(1f).setStartDelay(startDelay + i * step).setDuration(d(style == LIQUID ? 620 : 420)).setInterpolator(style == LIQUID ? bouncy() : iosEase())
+            v.setTranslationY(dp(ty));
+            v.setScaleX(s0);
+            v.setScaleY(s0);
+            v.animate().alpha(1f).translationY(0).scaleX(1f).scaleY(1f).setStartDelay(startDelay + i * st).setDuration(d(ms)).setInterpolator(in)
                     .withEndAction(new Runnable() { public void run() { v.animate().setStartDelay(0); } }).start();
         }
     }

@@ -95,6 +95,32 @@ public class MainActivity extends Activity implements SensorEventListener {
     final String[] paneTab = new String[2];
     int focusPane = 0;
     View progress;
+    Styles.Progress progressDrawable;
+    int progressLevel;
+    private android.animation.ValueAnimator progressAnim;
+
+    /** Moves the loading indicator to a level (0..10000) over a moment. */
+    void animateProgress(int level, long ms, final Runnable done) {
+        if (progressAnim != null) progressAnim.cancel();
+        if (ms <= 0 || progressDrawable == null) {
+            progressLevel = level;
+            if (progressDrawable != null) progressDrawable.setLevel(level);
+            if (done != null) done.run();
+            return;
+        }
+        progressAnim = android.animation.ValueAnimator.ofInt(progressLevel, level);
+        progressAnim.setDuration(Ui.d(ms));
+        progressAnim.setInterpolator(Ui.iosEase());
+        progressAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            public void onAnimationUpdate(android.animation.ValueAnimator a) { progressLevel = (Integer) a.getAnimatedValue(); if (progressDrawable != null) progressDrawable.setLevel(progressLevel); }
+        });
+        if (done != null) progressAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            boolean cancelled;
+            public void onAnimationCancel(android.animation.Animator a) { cancelled = true; }
+            public void onAnimationEnd(android.animation.Animator a) { if (!cancelled) done.run(); }
+        });
+        progressAnim.start();
+    }
 
     final LinkedHashMap<String, WebView> webviews = new LinkedHashMap<>(16, 0.75f, true);
     final Map<String, int[]> stats = new HashMap<>();          // tabId -> {ads, trackers, popups}
@@ -1086,6 +1112,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     /** Switches the whole app to another UI style, then reopens Settings on Appearance. */
     void applyStyle(int k) {
         android.content.SharedPreferences.Editor e = getSharedPreferences("ui", 0).edit().putInt("uiStyle", k);
+        // each style brings its own toolbar (Samsung Internet's, Chrome's, Edge's…) unless you've arranged yours
+        if (!getSharedPreferences("ui", 0).getBoolean("bar_custom", false)) e.remove("bar_folded").remove("bar_unfolded");
         // each style brings its own colours: Material You follows your wallpaper, the others their own accent
         if (k == Ui.MATERIAL) e.putBoolean("styleAccent", true).putBoolean("materialYou", Build.VERSION.SDK_INT >= 31);
         else if (k != Ui.IOS) e.putBoolean("styleAccent", true);
@@ -1147,7 +1175,16 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (wide && !tabletop && !barBottom && !sideBar) content.addView(panels.topBar(), Ui.margins(Ui.lp(-1, Ui.dp(52)), 8, 8, 8, 2));
 
         FrameLayout progressHolder = new FrameLayout(this);
-        progressHolder.addView(progress, new FrameLayout.LayoutParams(-1, Ui.dp(2)));
+        // each style's own loading indicator; the wavy and dotted ones are taller and float over the page's top edge
+        progressHolder.setClipChildren(false);
+        content.setClipChildren(false);
+        progressHolder.setOutlineProvider(null);
+        progressHolder.setTranslationZ(Ui.dp(1));
+        detach(progress);
+        progress.setScaleX(1f);
+        progress.setBackground(progressDrawable = new Styles.Progress(accent()));
+        progressDrawable.setLevel(progressLevel);
+        progressHolder.addView(progress, new FrameLayout.LayoutParams(-1, Styles.progressHeight()));
         content.addView(progressHolder, Ui.lp(-1, Ui.dp(2)));
 
         LinearLayout panes = Ui.row(this);
@@ -2637,20 +2674,16 @@ public class MainActivity extends Activity implements SensorEventListener {
         public void onProgressChanged(WebView view, int p) {
             if (currentWebView() == view) {
                 panels.setLoading(p < 100);
-                if (Ui.style == Ui.LIQUID) {   // Glass OS: the loading line shimmers through the iridescent colours
-                    if (!(progress.getBackground() instanceof android.graphics.drawable.GradientDrawable))
-                        progress.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, Ui.IRIS));
-                } else progress.setBackgroundColor(accent());
-                progress.setPivotX(0);
-                // glide rather than jump, and fade out once the page is in (like Safari)
+                // glide rather than jump, and fade out once the page is in
                 if (p >= 100) {
-                    if (progress.getVisibility() == View.VISIBLE)
-                        progress.animate().scaleX(1f).setDuration(Ui.d(160)).withEndAction(new Runnable() {
-                            public void run() { progress.animate().alpha(0f).setDuration(Ui.d(260)).withEndAction(new Runnable() { public void run() { progress.setVisibility(View.INVISIBLE); progress.setAlpha(1f); progress.setScaleX(0f); } }).start(); }
-                        }).start();
+                    if (progress.getVisibility() == View.VISIBLE) {
+                        animateProgress(10000, 160, new Runnable() {
+                            public void run() { progress.animate().alpha(0f).setDuration(Ui.d(260)).withEndAction(new Runnable() { public void run() { progress.setVisibility(View.INVISIBLE); progress.setAlpha(1f); animateProgress(0, 0, null); } }).start(); }
+                        });
+                    }
                 } else {
-                    if (progress.getVisibility() != View.VISIBLE) { progress.animate().cancel(); progress.setAlpha(1f); progress.setScaleX(0.05f); progress.setVisibility(View.VISIBLE); }
-                    progress.animate().scaleX(Math.max(progress.getScaleX(), p / 100f)).setDuration(Ui.d(240)).setInterpolator(Ui.iosEase()).start();
+                    if (progress.getVisibility() != View.VISIBLE) { progress.animate().cancel(); progress.setAlpha(1f); animateProgress(500, 0, null); progress.setVisibility(View.VISIBLE); }
+                    animateProgress(Math.max(progressLevel, p * 100), 240, null);
                 }
             }
         }
