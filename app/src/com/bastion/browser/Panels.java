@@ -240,6 +240,224 @@ final class Panels {
             R.drawable.ic_forward, R.drawable.ic_plus, R.drawable.ic_fire, R.drawable.ic_history, R.drawable.ic_star, R.drawable.ic_eye, R.drawable.ic_more};
 
     int shortcut() { return a.getSharedPreferences("ui", 0).getInt("shortcut", 0); }
+    // ------------------------------------------------------------------ your own toolbar (folded and unfolded)
+
+    /** Every button the toolbar can hold: id, name, icon. "address" is the address field and is always there. */
+    static final Object[][] BAR_ITEMS = {
+            {"address", "Address bar", R.drawable.ic_search}, {"back", "Back", R.drawable.ic_back}, {"forward", "Forward", R.drawable.ic_forward},
+            {"reload", "Reload", R.drawable.ic_refresh}, {"home", "Start page", R.drawable.ic_home}, {"tabs", "Tabs", R.drawable.ic_split},
+            {"newtab", "New tab", R.drawable.ic_plus}, {"share", "Share", R.drawable.ic_share}, {"menu", "Page menu", R.drawable.ic_more},
+            {"settings", "Settings", R.drawable.ic_settings}, {"sidebar", "Sidebar", R.drawable.ic_sidebar},
+            {"bookmark", "Bookmark this page", R.drawable.ic_star}, {"bookmarks", "Bookmarks", R.drawable.ic_archive}, {"history", "History", R.drawable.ic_history},
+            {"reader", "Reader mode", R.drawable.ic_reader}, {"readlater", "Read later", R.drawable.ic_reader}, {"find", "Find in page", R.drawable.ic_search},
+            {"translate", "Translate", R.drawable.ic_translate}, {"private", "New private tab", R.drawable.ic_lock}, {"screenshot", "Screenshot", R.drawable.ic_lens},
+            {"assistant", "Assistant", R.drawable.ic_sparkle}, {"burn", "Burn", R.drawable.ic_fire}, {"timemachine", "Time Machine", R.drawable.ic_history},
+            {"zen", "Zen view", R.drawable.ic_eye}};
+    static final String BAR_FOLDED = "back,address,tabs", BAR_UNFOLDED = "sidebar,back,forward,address,share,newtab,tabs";
+    static final int MAX_FOLDED = 5, MAX_UNFOLDED = 10;
+
+    static Object[] barItem(String id) { for (Object[] it : BAR_ITEMS) if (it[0].equals(id)) return it; return null; }
+
+    /** The buttons for the folded (phone) or unfolded (tablet) toolbar, in order. */
+    List<String> barItems(boolean unfolded) {
+        android.content.SharedPreferences p = a.getSharedPreferences("ui", 0);
+        String v = p.getString(unfolded ? "bar_unfolded" : "bar_folded", null);
+        if (v == null) {
+            // first time: start from the old layout, keeping the one toolbar shortcut you'd picked
+            v = unfolded ? BAR_UNFOLDED : BAR_FOLDED;
+            String[] old = {null, "share", "reader", "bookmark", "translate", "private", "screenshot", "find", "readlater", "forward", "newtab", "burn", "timemachine", "bookmarks", "zen", "menu"};
+            int k = shortcut();
+            if (k > 0 && k < old.length && !("," + v + ",").contains("," + old[k] + ",")) v = v.replace(",tabs", "," + old[k] + ",tabs");
+        }
+        List<String> out = new ArrayList<>();
+        for (String id : v.split(",")) if (barItem(id) != null && !out.contains(id)) out.add(id);
+        if (!out.contains("address")) out.add(Math.min(1, out.size()), "address");
+        return out;
+    }
+
+    void saveBar(boolean unfolded, List<String> ids) {
+        a.getSharedPreferences("ui", 0).edit().putString(unfolded ? "bar_unfolded" : "bar_folded", android.text.TextUtils.join(",", ids)).apply();
+        a.layoutChrome();
+    }
+
+    /** One toolbar button. Back and forward keep their long-press history; tabs is the usual tabs button. */
+    View barButton(final String id, int size, int tint) {
+        if ("tabs".equals(id)) return tabsButton();
+        Object[] it = barItem(id);
+        if (it == null || "address".equals(id)) return null;
+        if ("sidebar".equals(id) && !a.wide) return null;
+        final ImageButton b = Ui.iconButton(a, (Integer) it[2], tint, 0, size, (String) it[1]);
+        Runnable run = null;
+        boolean ownHold = false;
+        switch (id) {
+            case "back":
+                run = new Runnable() { public void run() { a.toolbarBack(); } };
+                longClick(b, new Runnable() { public void run() { historyMenu(true); } });
+                navBack.add(b);
+                ownHold = true;
+                break;
+            case "forward":
+                run = new Runnable() { public void run() { WebView w = a.currentWebView(); if (w != null && w.canGoForward()) w.goForward(); } };
+                longClick(b, new Runnable() { public void run() { historyMenu(false); } });
+                navFwd.add(b);
+                ownHold = true;
+                break;
+            case "reload":
+                run = new Runnable() { public void run() { WebView w = a.currentWebView(); if (w == null) return; if (loading) w.stopLoading(); else w.reload(); } };
+                reloadBtn = b;
+                break;
+            case "home":
+                run = new Runnable() { public void run() { Store.Tab t = a.currentTab(); if (t != null) a.load(t, Store.HOME); } };
+                break;
+            case "newtab":
+                run = new Runnable() { public void run() { a.newTab(); } };
+                longClick(b, new Runnable() { public void run() { newTabMenu(); } });
+                ownHold = true;
+                break;
+            case "share":
+                run = new Runnable() { public void run() { Store.Tab t = a.currentTab(); if (t != null && !Store.HOME.equals(t.url)) a.share(t.url, t.title); else a.toast("Open a page to share it"); } };
+                break;
+            case "menu": run = new Runnable() { public void run() { menuSheet(); } }; break;
+            case "settings": run = new Runnable() { public void run() { settingsPage(); } }; break;
+            case "sidebar":
+                run = new Runnable() { public void run() { a.toggleSidebar(); } };
+                longClick(b, new Runnable() {
+                    public void run() {
+                        if (!a.store.sidebarDocked) { a.toggleSidebar(); return; }
+                        setRail(!railMode());
+                        flash(railMode() ? "Sidebar: icons only" : "Sidebar: tab titles");
+                    }
+                });
+                ownHold = true;
+                break;
+            case "bookmark": run = new Runnable() { public void run() { toggleBookmark(); } }; break;
+            case "bookmarks": run = new Runnable() { public void run() { libraryPage(4); } }; break;
+            case "history": run = new Runnable() { public void run() { libraryPage(3); } }; break;
+            case "reader": run = new Runnable() { public void run() { openReader(); } }; break;
+            case "readlater": run = new Runnable() { public void run() { Store.Tab t = a.currentTab(); if (t != null && !Store.HOME.equals(t.url)) a.extras.addToReadingList(t.title, t.url); } }; break;
+            case "find": run = new Runnable() { public void run() { findBar(); } }; break;
+            case "translate": run = new Runnable() { public void run() { a.translate(); } }; break;
+            case "private": run = new Runnable() { public void run() { a.extras.openPrivateTab(Store.HOME); } }; break;
+            case "screenshot": run = new Runnable() { public void run() { a.feat.screenshot(); } }; break;
+            case "assistant": run = new Runnable() { public void run() { a.assistant.open(null, null); } }; break;
+            case "burn": run = new Runnable() { public void run() { fireSheet(); } }; break;
+            case "timemachine": run = new Runnable() { public void run() { timeMachine(); } }; break;
+            case "zen": run = new Runnable() { public void run() { a.setZen(true); } }; break;
+            default: break;
+        }
+        if (run != null) click(b, run);
+        // hold a button that has no long-press of its own to rearrange the toolbar
+        if (!ownHold) longClick(b, new Runnable() { public void run() { toolbarEditor(a.wide); } });
+        return b;
+    }
+
+    /**
+     * Customise toolbar: separate layouts for folded and unfolded. A live preview at the top, the buttons in the
+     * toolbar (move them, remove them) and the ones you can add.
+     */
+    void toolbarEditor(final boolean startUnfolded) {
+        final boolean[] unf = {startUnfolded}, opened = {false};
+        final LinearLayout body = Ui.col(a);
+        final Runnable[] fill = new Runnable[1];
+        fill[0] = new Runnable() {
+            public void run() {
+                body.removeAllViews();
+                final List<String> ids = barItems(unf[0]);
+                final int max = unf[0] ? MAX_UNFOLDED : MAX_FOLDED;
+                body.addView(segmented(new String[]{"Folded", "Unfolded"}, unf[0] ? 1 : 0, new ChoiceHandler() {
+                    public void pick(int w) { unf[0] = w == 1; fill[0].run(); }
+                }), Ui.margins(Ui.lp(-1, -2), 0, 6, 0, 0));
+                // live preview of the bar
+                LinearLayout pv = Ui.row(a);
+                pv.setGravity(Gravity.CENTER_VERTICAL);
+                pv.setPadding(Ui.dp(10), 0, Ui.dp(10), 0);
+                pv.setBackground(Ui.round(Ui.CARD, 26));
+                for (String id : ids) {
+                    if ("sidebar".equals(id) && !unf[0]) continue;
+                    if ("address".equals(id)) {
+                        TextView ad = Ui.single(Ui.text(a, "example.com", 13, Ui.MUTED, false));
+                        ad.setGravity(Gravity.CENTER);
+                        ad.setBackground(Ui.round(Ui.dark ? 0x22FFFFFF : 0x14000000, 16));
+                        pv.addView(ad, Ui.margins(new LinearLayout.LayoutParams(0, Ui.dp(32), 1f), 4, 0, 4, 0));
+                    } else pv.addView(Ui.icon(a, (Integer) barItem(id)[2], unf[0] ? a.accent() : Ui.TEXT, 19), Ui.margins(Ui.lp(Ui.dp(19), Ui.dp(19)), 7, 0, 7, 0));
+                }
+                body.addView(pv, Ui.margins(Ui.lp(-1, Ui.dp(52)), 0, 14, 0, 0));
+                TextView hint = Ui.text(a, (unf[0] ? "Used when the Fold is open. " : "Used when the Fold is closed. ") + "Up to " + max + " buttons beside the address bar. Hold a toolbar button to come back here.", 12.5f, Ui.MUTED, false);
+                hint.setPadding(Ui.dp(4), Ui.dp(8), Ui.dp(4), 0);
+                body.addView(hint);
+
+                body.addView(section("In the toolbar"));
+                for (int i = 0; i < ids.size(); i++) {
+                    final int k = i;
+                    final String id = ids.get(i);
+                    final boolean addr = "address".equals(id);
+                    LinearLayout r = Ui.row(a);
+                    r.setMinimumHeight(Ui.dp(50));
+                    r.setGravity(Gravity.CENTER_VERTICAL);
+                    if (!addr) {
+                        ImageButton rm = Ui.iconButton(a, R.drawable.ic_close, 0xFFFFFFFF, 0, 24, "Remove " + barItem(id)[1]);
+                        rm.setBackground(Ui.round(0xFFFF3B30, 12));
+                        click(rm, new Runnable() { public void run() { ids.remove(k); saveBar(unf[0], ids); fill[0].run(); } });
+                        r.addView(rm, Ui.margins(Ui.lp(Ui.dp(24), Ui.dp(24)), 0, 0, 12, 0));
+                    } else r.addView(new View(a), Ui.lp(Ui.dp(36), 1));
+                    r.addView(Ui.icon(a, (Integer) barItem(id)[2], Ui.TEXT2, 20), Ui.lp(Ui.dp(20), Ui.dp(20)));
+                    TextView tl = Ui.text(a, (String) barItem(id)[1] + (addr ? " · always there" : "sidebar".equals(id) && !unf[0] ? " · unfolded only" : ""), 15.5f, Ui.TEXT, false);
+                    tl.setPadding(Ui.dp(12), 0, 0, 0);
+                    r.addView(tl, new LinearLayout.LayoutParams(0, -2, 1f));
+                    ImageButton up = Ui.iconButton(a, R.drawable.ic_back, k == 0 ? Ui.DIM : a.accent(), 0, 40, "Move " + barItem(id)[1] + " left");
+                    up.setRotation(90);
+                    ImageButton dn = Ui.iconButton(a, R.drawable.ic_back, k == ids.size() - 1 ? Ui.DIM : a.accent(), 0, 40, "Move " + barItem(id)[1] + " right");
+                    dn.setRotation(-90);
+                    click(up, new Runnable() { public void run() { if (k == 0) return; ids.add(k - 1, ids.remove(k)); saveBar(unf[0], ids); fill[0].run(); } });
+                    click(dn, new Runnable() { public void run() { if (k >= ids.size() - 1) return; ids.add(k + 1, ids.remove(k)); saveBar(unf[0], ids); fill[0].run(); } });
+                    r.addView(up);
+                    r.addView(dn);
+                    body.addView(r);
+                }
+
+                body.addView(section("More buttons"));
+                for (final Object[] it : BAR_ITEMS) {
+                    final String id = (String) it[0];
+                    if (ids.contains(id) || ("sidebar".equals(id) && !unf[0])) continue;
+                    LinearLayout r = Ui.row(a);
+                    r.setMinimumHeight(Ui.dp(50));
+                    r.setGravity(Gravity.CENTER_VERTICAL);
+                    ImageButton add = Ui.iconButton(a, R.drawable.ic_plus, 0xFFFFFFFF, 0, 24, "Add " + it[1]);
+                    add.setBackground(Ui.round(0xFF34C759, 12));
+                    r.addView(add, Ui.margins(Ui.lp(Ui.dp(24), Ui.dp(24)), 0, 0, 12, 0));
+                    r.addView(Ui.icon(a, (Integer) it[2], Ui.TEXT2, 20), Ui.lp(Ui.dp(20), Ui.dp(20)));
+                    TextView tl = Ui.text(a, (String) it[1], 15.5f, Ui.TEXT, false);
+                    tl.setPadding(Ui.dp(12), 0, 0, 0);
+                    r.addView(tl, new LinearLayout.LayoutParams(0, -2, 1f));
+                    Runnable doAdd = new Runnable() {
+                        public void run() {
+                            if (ids.size() - 1 >= max) { a.toast("That's as many as fit. Remove one first"); return; }
+                            int at = ids.indexOf("tabs");   // new buttons go just before Tabs, or at the end
+                            ids.add(at < 0 ? ids.size() : at, id);
+                            saveBar(unf[0], ids);
+                            fill[0].run();
+                        }
+                    };
+                    click(add, doAdd);
+                    click(r, doAdd);
+                    body.addView(r);
+                }
+                body.addView(section(" "));
+                body.addView(valueRow("Reset the " + (unf[0] ? "unfolded" : "folded") + " toolbar", null, new Runnable() {
+                    public void run() {
+                        a.getSharedPreferences("ui", 0).edit().putString(unf[0] ? "bar_unfolded" : "bar_folded", unf[0] ? BAR_UNFOLDED : BAR_FOLDED).apply();
+                        a.layoutChrome();
+                        fill[0].run();
+                    }
+                }));
+                if (opened[0]) groupIntoCards(body);   // page() groups the first build itself
+            }
+        };
+        fill[0].run();
+        opened[0] = true;
+        page("Toolbar", body, null);
+    }
+
 
     /** One toolbar button you choose in Settings (Chrome's "toolbar shortcut"). Long-press it to change it. */
     private View shortcutButton(int size) {
@@ -269,7 +487,7 @@ final class Panels {
                 }
             }
         });
-        longClick(b, new Runnable() { public void run() { pickShortcut(); } });
+        longClick(b, new Runnable() { public void run() { toolbarEditor(a.wide); } });
         return b;
     }
 
@@ -1142,15 +1360,18 @@ final class Panels {
         // Safari (iOS 26): back · address field · tabs. Forward, share, bookmarks and the rest live in the page
         // menu (the icon at the left of the address field); swipe the bar sideways for other tabs, up for all tabs.
         pillReload = null;
-        ImageButton back = Ui.iconButton(a, R.drawable.ic_back, Ui.TEXT, 0, 48, "Back");
-        click(back, new Runnable() { public void run() { a.toolbarBack(); } });
-        longClick(back, new Runnable() { public void run() { historyMenu(true); } });
-        navBack.clear(); navFwd.clear(); navBack.add(back);
-        bar.addView(back, Ui.lp(Ui.dp(48), Ui.dp(48)));
-        bar.addView(urlPill(), Ui.margins(new LinearLayout.LayoutParams(0, Ui.dp(44), 1f), 2, 0, 2, 0));
-        View sc = shortcutButton(44);   // your own toolbar button, if you picked one (Settings › Layout)
-        if (sc != null) bar.addView(sc, Ui.lp(Ui.dp(44), Ui.dp(48)));
-        bar.addView(tabsButton(), Ui.lp(Ui.dp(48), Ui.dp(48)));
+        reloadBtn = null;
+        navBack.clear(); navFwd.clear();
+        // your buttons, in your order (Settings › Toolbar & gestures › Toolbar); folded and unfolded can differ
+        List<String> ids = barItems(a.wide);
+        int extra = 0;
+        for (String id : ids) if (!"address".equals(id)) extra++;
+        int sz = extra <= 2 ? 48 : extra <= 4 ? 44 : 40;
+        for (String id : ids) {
+            if ("address".equals(id)) { bar.addView(urlPill(), Ui.margins(new LinearLayout.LayoutParams(0, Ui.dp(44), 1f), 2, 0, 2, 0)); continue; }
+            View b = barButton(id, sz, Ui.TEXT);
+            if (b != null) bar.addView(b, Ui.lp(Ui.dp(sz), Ui.dp(48)));
+        }
         wrap.addView(bar, Ui.flp(-1, Ui.dp(58), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         chromeView = wrap;
         return wrap;
@@ -1311,64 +1532,46 @@ final class Panels {
         bar.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
         bar.setBackground(Ui.glassTint(28, Ui.dark ? 0.72f : 0.66f, a.accent()));
         bar.setElevation(Ui.dp(6));
-        // iPad Safari: sidebar · back · forward · address field · share · new tab · tabs
+        // iPad Safari by default (sidebar · back · forward · address · share · new tab · tabs); yours to change
         pillReload = null;
-        ImageButton side = Ui.iconButton(a, R.drawable.ic_sidebar, a.accent(), 0, 44, a.store.sidebarDocked ? "Hide sidebar" : "Show sidebar");
-        click(side, new Runnable() { public void run() { a.toggleSidebar(); } });
-        longClick(side, new Runnable() {
-            public void run() {
-                if (!a.store.sidebarDocked) { a.toggleSidebar(); return; }
-                setRail(!railMode());
-                flash(railMode() ? "Sidebar: icons only" : "Sidebar: tab titles");
+        reloadBtn = null;
+        navBack.clear(); navFwd.clear();
+        boolean addrDone = false;
+        final List<String> topIds = barItems(true);
+        for (String id : topIds) {
+            if (!"address".equals(id)) {
+                View b = barButton(id, 44, a.accent());
+                if (b != null) bar.addView(b, Ui.lp(Ui.dp(44), Ui.dp(44)));
+                continue;
             }
-        });
-        side.setContentDescription((a.store.sidebarDocked ? "Hide sidebar" : "Show sidebar") + ". Hold to switch between icons and titles");
-        bar.addView(side);
-        ImageButton back = Ui.iconButton(a, R.drawable.ic_back, a.accent(), 0, 44, "Back");
-        click(back, new Runnable() { public void run() { a.toolbarBack(); } });
-        ImageButton fwd = Ui.iconButton(a, R.drawable.ic_forward, a.accent(), 0, 44, "Forward");
-        click(fwd, new Runnable() { public void run() { WebView w = a.currentWebView(); if (w != null && w.canGoForward()) w.goForward(); } });
-        navBack.clear(); navFwd.clear(); navBack.add(back); navFwd.add(fwd);
-        longClick(back, new Runnable() { public void run() { historyMenu(true); } });
-        longClick(fwd, new Runnable() { public void run() { historyMenu(false); } });
-        bar.addView(back);
-        bar.addView(fwd);
-        if (searchInDockedSidebar()) {
-            pageTitle = Ui.single(Ui.text(a, "", 14, Ui.TEXT2, true));
-            pageTitle.setGravity(Gravity.CENTER);
-            click(pageTitle, new Runnable() { public void run() { commandBar(editableUrl()); } });
-            bar.addView(pageTitle, Ui.margins(new LinearLayout.LayoutParams(0, Ui.dp(44), 1f), 8, 0, 8, 0));
-            smartBox = Ui.row(a);
-            bar.addView(smartBox);
-            setSmart(lastSmart);
-            final ImageButton rel = Ui.iconButton(a, R.drawable.ic_refresh, a.accent(), 0, 44, "Reload");
-            click(rel, new Runnable() { public void run() { WebView w = a.currentWebView(); if (w == null) return; if (loading) w.stopLoading(); else w.reload(); } });
-            reloadBtn = rel;
-            bar.addView(rel);
-            ImageButton pm = Ui.iconButton(a, R.drawable.ic_page, a.accent(), 0, 44, "Page menu");
-            click(pm, new Runnable() { public void run() { menuSheet(); } });
-            bar.addView(pm);
-            urlText = null;
-            shieldCount = null;
-            urlPillView = null;
-        } else {
-            pageTitle = null;
-            // the field is centred, iPad-style, and never wider than it needs to be
-            bar.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 0.15f));
-            bar.addView(urlPill(), Ui.margins(new LinearLayout.LayoutParams(0, Ui.dp(40), 1f), 8, 0, 8, 0));
-            bar.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 0.15f));
+            addrDone = true;
+            if (searchInDockedSidebar()) {
+                pageTitle = Ui.single(Ui.text(a, "", 14, Ui.TEXT2, true));
+                pageTitle.setGravity(Gravity.CENTER);
+                click(pageTitle, new Runnable() { public void run() { commandBar(editableUrl()); } });
+                bar.addView(pageTitle, Ui.margins(new LinearLayout.LayoutParams(0, Ui.dp(44), 1f), 8, 0, 8, 0));
+                smartBox = Ui.row(a);
+                bar.addView(smartBox);
+                setSmart(lastSmart);
+                // the search lives in the sidebar here, so reload and the page menu sit beside the title
+                if (!topIds.contains("reload")) { View r = barButton("reload", 44, a.accent()); bar.addView(r, Ui.lp(Ui.dp(44), Ui.dp(44))); }
+                if (!topIds.contains("menu")) {
+                    ImageButton pm = Ui.iconButton(a, R.drawable.ic_page, a.accent(), 0, 44, "Page menu");
+                    click(pm, new Runnable() { public void run() { menuSheet(); } });
+                    bar.addView(pm);
+                }
+                urlText = null;
+                shieldCount = null;
+                urlPillView = null;
+            } else {
+                pageTitle = null;
+                // the field is centred, iPad-style, and never wider than it needs to be
+                bar.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 0.15f));
+                bar.addView(urlPill(), Ui.margins(new LinearLayout.LayoutParams(0, Ui.dp(40), 1f), 8, 0, 8, 0));
+                bar.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 0.15f));
+            }
         }
-        View sc = shortcutButton(44);
-        if (sc != null) bar.addView(sc);
-        ImageButton share = Ui.iconButton(a, R.drawable.ic_share, a.accent(), 0, 44, "Share");
-        click(share, new Runnable() { public void run() { Store.Tab t = a.currentTab(); if (t != null && !Store.HOME.equals(t.url)) a.share(t.url, t.title); } });
-        bar.addView(share);
-        ImageButton plus = Ui.iconButton(a, R.drawable.ic_plus, a.accent(), 0, 44, "New tab");
-        click(plus, new Runnable() { public void run() { a.newTab(); } });
-        longClick(plus, new Runnable() { public void run() { newTabMenu(); } });
-        bar.addView(plus);
-        View tb = tabsButton();
-        bar.addView(tb, Ui.lp(Ui.dp(44), Ui.dp(44)));
+        if (!addrDone) pageTitle = null;
         chromeView = bar;
         return bar;
     }
@@ -2380,7 +2583,14 @@ final class Panels {
         TextView hello = Ui.text(a, hr < 5 ? "Good night" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening", 30, Ui.TEXT, true);
         hello.setLetterSpacing(-0.01f);
         hello.setPadding(Ui.dp(4), Ui.dp(sideShowing ? 4 : 14), 0, 0);
-        if (hs("greeting")) c.addView(hello);
+        LinearLayout helloRow = Ui.row(a);
+        helloRow.setGravity(Gravity.CENTER_VERTICAL);
+        if (hs("greeting")) helloRow.addView(hello, new LinearLayout.LayoutParams(0, -2, 1f));
+        else helloRow.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
+        ImageButton homeGear = Ui.iconButton(a, R.drawable.ic_settings, Ui.MUTED, 0, 40, "Settings");
+        click(homeGear, new Runnable() { public void run() { settingsPage(); } });
+        helloRow.addView(homeGear, Ui.lp(Ui.dp(40), Ui.dp(40)));
+        c.addView(helloRow, Ui.lp(-1, -2));
         TextView today = Ui.text(a, new java.text.SimpleDateFormat("EEEE d MMMM", Locale.UK).format(cal.getTime()), 14, Ui.MUTED, false);
         today.setPadding(Ui.dp(4), Ui.dp(4), 0, 0);
         if (hs("greeting")) c.addView(today);
@@ -3444,6 +3654,11 @@ final class Panels {
                 ht.addView(ch);
             }
         }
+        // Settings, one tap from every page
+        ImageButton gear = Ui.iconButton(a, R.drawable.ic_settings, Ui.TEXT2, 0, 36, "Settings");
+        gear.setBackground(Ui.ripple(Ui.round(Ui.CARD2, 18)));
+        click(gear, new Runnable() { public void run() { a.removeOverlayNow(holder[0]); settingsPage(); } });
+        head.addView(gear, Ui.margins(Ui.lp(Ui.dp(36), Ui.dp(36)), 8, 0, 0, 0));
         c.addView(head, Ui.lp(-1, -2));
 
         // four big buttons
@@ -3763,12 +3978,9 @@ final class Panels {
         sp.edit().putString("seenVersion", v).apply();
         if (!force && (seen.isEmpty() || seen.equals(v) || !sp.getBoolean("showWhatsNew", true))) return;   // first install, nothing new, or turned off
         String[][] items = {
-                {"Closed tabs come back whole", "Shake to reopen, Ctrl+Shift+T, \"Reopen closed tab\" and Undo after closing several tabs now bring tabs back in their places with their back history, even tabs that were asleep."},
-                {"Find in page that finds", "Picking \"Find on page\" on selected text, or \"Find … on this page\" in the search bar, shows the matches straight away."},
-                {"Back to where you came from", "On a link opened from another app, the toolbar Back button takes you back to that app, just like the Back gesture."},
-                {"A friendlier tab overview", "It opens on your current tab even with pinned tabs, keeps your search and place when you close a tab, and on the folded screen Search tabs sits at the bottom in reach of your thumb. Go opens the first match."},
-                {"Quicker gestures and typing", "Flick a tab card or a message to close it. Rename boxes open with the keyboard up and the text selected, and Done saves."},
-                {"Small fixes", "Flex mode no longer flickers when the hinge is near the edge of the angle, TalkBack reads out messages, and a rare crash when a page finishes loading is fixed."}};
+                {"Your toolbar, your way", "Add, remove and reorder the toolbar buttons, with separate layouts for folded and unfolded. Hold a toolbar button, or go to Settings › Customise toolbar."},
+                {"Settings in one tap", "A Settings button on the new tab page and at the top of the page menu, and Settings can be a toolbar button too."},
+                {"Simpler Settings", "Seven places instead of seventeen, each saying what's inside, with Customise toolbar at the top."}};
         LinearLayout c = Ui.col(a);
         c.addView(Ui.text(a, "What's new in Tern " + v, 20, Ui.TEXT, true));
         for (String[] it : items) {
@@ -3887,15 +4099,23 @@ final class Panels {
     private final java.util.LinkedHashMap<String, List<View>> settingGroups = new java.util.LinkedHashMap<>();
 
     /** iOS Settings: each part of Settings is a row with a coloured icon that opens its own page. */
+    /** Settings, simplified: seven places instead of seventeen. Each holds the old sections as sub-headings. */
     private static final Object[][] CATEGORIES = {
-            {"Appearance", R.drawable.ic_eye, 0xFF0A84FF}, {"Layout", R.drawable.ic_sidebar, 0xFF5E5CE6}, {"Smart swipes", R.drawable.ic_forward, 0xFF32ADE6}, {"Wellbeing", R.drawable.ic_moon, 0xFF5856D6},
+            {"Toolbar & gestures", R.drawable.ic_sidebar, 0xFF5E5CE6}, {"Appearance", R.drawable.ic_eye, 0xFF0A84FF},
             null,
-            {"Shield", R.drawable.ic_shield, 0xFF34C759}, {"Privacy", R.drawable.ic_lock, 0xFF0A84FF}, {"Passwords & autofill", R.drawable.ic_lock, 0xFF8E8E93},
+            {"Privacy & security", R.drawable.ic_shield, 0xFF34C759}, {"General", R.drawable.ic_settings, 0xFF8E8E93},
+            {"Assistant & extensions", R.drawable.ic_sparkle, 0xFFAF52DE},
             null,
-            {"General", R.drawable.ic_settings, 0xFF8E8E93}, {"Assistant", R.drawable.ic_sparkle, 0xFFAF52DE}, {"Extensions & Boosts", R.drawable.ic_puzzle, 0xFFFF9F0A},
-            {"Media", R.drawable.ic_play, 0xFFFF375F}, {"Accessibility", R.drawable.ic_eye, 0xFF0A84FF},
-            null,
-            {"Browser", R.drawable.ic_desktop, 0xFF636366}, {"About", R.drawable.ic_info, 0xFF8E8E93}};
+            {"Sync & updates", R.drawable.ic_sync, 0xFF32ADE6}, {"About", R.drawable.ic_info, 0xFF8E8E93}};
+
+    /** Which of the seven each section of settings belongs to. */
+    private static final String[][] SETTING_GROUPS = {
+            {"Layout", "Toolbar & gestures"}, {"Smart swipes", "Toolbar & gestures"},
+            {"Appearance", "Appearance"}, {"Accessibility", "Appearance"},
+            {"Shield", "Privacy & security"}, {"Privacy", "Privacy & security"}, {"Passwords & autofill", "Privacy & security"},
+            {"General", "General"}, {"Browser", "General"}, {"Media", "General"}, {"Wellbeing", "General"},
+            {"Assistant", "Assistant & extensions"}, {"Extensions & Boosts", "Assistant & extensions"},
+            {"Sync", "Sync & updates"}, {"Updates", "Sync & updates"}, {"About", "About"}};
 
     void settingsPage() {
         // build every setting as before, then sort them into categories
@@ -3911,10 +4131,15 @@ final class Panels {
         all.removeAllViews();
         for (View v : kids) {
             if ("section".equals(v.getTag()) && v instanceof TextView) {
-                cur = String.valueOf(((TextView) v).getText());
-                // section() upper-cases its label; find the category by name, ignoring case
-                for (Object[] cat : CATEGORIES) if (cat != null && ((String) cat[0]).equalsIgnoreCase(cur)) cur = (String) cat[0];
+                String sec = String.valueOf(((TextView) v).getText());
+                // section() may upper-case its label: match names ignoring case
+                String group = null;
+                for (String[] g : SETTING_GROUPS) if (g[0].equalsIgnoreCase(sec)) { sec = g[0]; group = g[1]; }
+                if (group == null) group = sec;
+                cur = group;
                 if (!settingGroups.containsKey(cur)) settingGroups.put(cur, new ArrayList<View>());
+                // inside a group, the old sections become sub-headings (not for the group's own name)
+                if (!sec.equalsIgnoreCase(group)) settingGroups.get(cur).add(section(sec));
                 continue;
             }
             if (cur == null) top.add(v); else settingGroups.get(cur).add(v);
@@ -3922,6 +4147,9 @@ final class Panels {
         final LinearLayout c = Ui.col(a);
         for (View v : top) c.addView(v);
         c.addView(settingsSearch());
+        // the thing people change most, right at the top
+        c.addView(section(" "));
+        c.addView(categoryLink("Customise toolbar", "Choose the buttons, folded and unfolded", R.drawable.ic_sidebar, 0xFFFF9F0A, new Runnable() { public void run() { toolbarEditor(a.wide); } }));
         boolean first = true;
         LinearLayout card = null;
         java.util.Set<String> shown = new HashSet<>();
@@ -3995,12 +4223,47 @@ final class Panels {
         t.setPadding(Ui.dp(4), Ui.dp(6), 0, 0);
         settingsDetail.addView(t);
         LinearLayout body = Ui.col(a);
-        body.addView(section(" "));
+        if (views.isEmpty() || !"section".equals(views.get(0).getTag())) body.addView(section(" "));
         for (View v : views) { MainActivity.detach(v); body.addView(v); }
         groupIntoCards(body);
         settingsDetail.addView(body, Ui.lp(-1, -2));
         for (java.util.Map.Entry<String, View> e : categoryRows.entrySet())
             e.getValue().setBackground(Ui.ripple(e.getKey().equals(name) ? Ui.round(Ui.SEL, 10) : null));
+    }
+
+    /** What's inside each group, under its name. */
+    private static String groupHint(String name) {
+        switch (name) {
+            case "Toolbar & gestures": return "Layout, toolbar, swipes";
+            case "Appearance": return "Style, theme, icon, text size";
+            case "Privacy & security": return "Shield, privacy, passwords";
+            case "General": return "Search, default browser, media, wellbeing";
+            case "Assistant & extensions": return "AI assistant, extensions, Boosts";
+            case "Sync & updates": return "Your devices, app updates";
+            default: return null;
+        }
+    }
+
+    private View categoryLink(String name, String hint, int icon, int color, final Runnable run) {
+        View r = categoryRow(name, icon, color);
+        categoryRows.remove(name);
+        click(r, run);
+        if (hint != null && r instanceof LinearLayout) setRowHint((LinearLayout) r, hint);
+        return r;
+    }
+
+    private void setRowHint(LinearLayout row, String hint) {
+        View t = row.getChildAt(1);
+        if (!(t instanceof TextView)) return;
+        int idx = 1;
+        row.removeViewAt(idx);
+        LinearLayout col = Ui.col(a);
+        ((TextView) t).setPadding(0, 0, 0, 0);
+        col.addView(t);
+        TextView h = Ui.single(Ui.text(a, hint, 12.5f, Ui.MUTED, false));
+        col.addView(h);
+        col.setPadding(Ui.dp(14), Ui.dp(7), 0, Ui.dp(7));
+        row.addView(col, idx, new LinearLayout.LayoutParams(0, -2, 1f));
     }
 
     private View categoryRow(final String name, int icon, int color) {
@@ -4017,6 +4280,8 @@ final class Panels {
         row.setBackground(Ui.ripple(null));
         click(row, new Runnable() { public void run() { openCategory(name, false); } });
         categoryRows.put(name, row);
+        String hint = groupHint(name);
+        if (hint != null) setRowHint(row, hint);
         return row;
     }
 
@@ -4026,7 +4291,7 @@ final class Panels {
         if (name.equals("Assistant") && views.size() <= 1) { a.assistant.settingsPage(); return; }
         if (a.wide && settingsDetail != null && settingsView != null && settingsView.getParent() != null) { showCategoryWide(name); return; }
         LinearLayout body = Ui.col(a);
-        body.addView(section(" "));
+        if (views.isEmpty() || !"section".equals(views.get(0).getTag())) body.addView(section(" "));
         for (View v : views) { MainActivity.detach(v); body.addView(v); }
         openCategory = name;
         quietPage = quiet;
@@ -4488,7 +4753,7 @@ final class Panels {
         c.addView(switchRow("Controls on the side in landscape", "Like iPhone Duo: back, tabs and the rest sit in a slim column on the right, so pages keep their full height", a.getSharedPreferences("ui", 0).getBoolean("sideToolbar", true), new Toggled() { public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("sideToolbar", on).apply(); a.layoutChrome(); } }));
         c.addView(switchRow("Group tabs by topic", "Like Safari's Topics: Shopping, News, Social and more, worked out on your phone", byTopic(), new Toggled() { public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("sideTopics", on).apply(); sidebarSig = ""; a.refreshChrome(); } }));
         c.addView(switchRow("Smart buttons", "Reader, Translate or picture-in-picture appear in the address bar only when a page needs them", smartEnabled(), new Toggled() { public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("smartButtons", on).apply(); setSmart(lastSmart); } }));
-        c.addView(valueRow("Toolbar button", SHORTCUTS[Math.max(0, Math.min(SHORTCUTS.length - 1, shortcut()))], new Runnable() { public void run() { pickShortcut(); } }));
+        c.addView(valueRow("Customise toolbar", "Folded and unfolded", new Runnable() { public void run() { toolbarEditor(a.wide); } }));
         c.addView(Ui.divider(a));
         c.addView(valueRow("Start page", null, new Runnable() { public void run() { startPageSheet(); } }));
         c.addView(switchRow("Keep sidebar open when unfolded", null, a.store.sidebarDocked, new Toggled() {

@@ -1,13 +1,3 @@
-Find in page now searches straight away when you pick "Find on page" on selected text or "Find … on this page" in the search bar
-The toolbar Back button takes you back to the app that opened a link, just like the system Back gesture
-Shaking to reopen, Ctrl+Shift+T and "Reopen closed tab" bring the tab back in its place with its back history
-Undo after closing several tabs puts them all back where they were, with their history
-Undo keeps a tab's back history even if it was asleep when you closed it
-Reopened tabs no longer stay listed under Recently closed
-The tab overview opens on your current tab even when you have pinned tabs
-Closing a tab in the tab overview keeps your search and where you'd scrolled to
-On the folded screen, Search tabs sits at the bottom of the tab overview, and Go opens the first match
-A quick flick closes tab cards and messages, no need to drag all the way
-Rename boxes open with the keyboard up and the text selected, and Done saves
-Flex mode no longer flickers on and off when the hinge is near the edge of the angle
-Messages are read out by TalkBack, and a rare crash when a page finishes loading is fixed
+Customise the toolbar: add, remove and reorder buttons, separately for folded and unfolded
+Settings in one tap from the new tab page, the page menu or a toolbar button
+Simpler Settings: seven sections instead of seventeen
