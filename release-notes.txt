@@ -1,3 +1,4 @@
-Customise the toolbar: add, remove and reorder buttons, separately for folded and unfolded
-Settings in one tap from the new tab page, the page menu or a toolbar button
-Simpler Settings: seven sections instead of seventeen
+Fixed: Settings rows show their names again (they were blank and very tall)
+Fixed: pinching in on a page opened the tab overview twice
+Unfolded, Settings opens on the section you last used
+Sync & updates shows when an update is waiting

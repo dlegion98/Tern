@@ -707,7 +707,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     Gestures.MultiTouch multiTouch(final WebView w) {
         return new Gestures.MultiTouch() {
-            public boolean pinchAllowed() { return panels.gest("pinchTabs"); }
+            public boolean pinchAllowed() { return false; }   // the page's own pinch detector does this (one gesture, one overview)
             public void pinchIn() { if (!zen) feat.tabOverview(); }
             public void twoFingerTap(float x, float y) {
                 if (!panels.gest("twoTap")) return;

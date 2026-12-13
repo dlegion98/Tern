@@ -3980,7 +3980,8 @@ final class Panels {
         String[][] items = {
                 {"Your toolbar, your way", "Add, remove and reorder the toolbar buttons, with separate layouts for folded and unfolded. Hold a toolbar button, or go to Settings › Customise toolbar."},
                 {"Settings in one tap", "A Settings button on the new tab page and at the top of the page menu, and Settings can be a toolbar button too."},
-                {"Simpler Settings", "Seven places instead of seventeen, each saying what's inside, with Customise toolbar at the top."}};
+                {"Simpler Settings", "Seven places instead of seventeen, each saying what's inside, with Customise toolbar at the top. Unfolded, Settings opens where you left off, and Sync & updates shows when an update is waiting."},
+                {"Fixes", "Settings rows show their names again, and pinching in on a page opens your tabs once instead of twice."}};
         LinearLayout c = Ui.col(a);
         c.addView(Ui.text(a, "What's new in Tern " + v, 20, Ui.TEXT, true));
         for (String[] it : items) {
@@ -4210,7 +4211,10 @@ final class Panels {
         if (!quietPage) a.slideIn(p);
         settingsView = p;
         if (openCategory == null) {
-            for (Object[] cat : CATEGORIES) if (cat != null && settingGroups.containsKey(cat[0])) { showCategoryWide((String) cat[0]); break; }
+            // unfolded, Settings opens where you last were
+            String last = a.getSharedPreferences("ui", 0).getString("lastSettings", "");
+            if (settingGroups.containsKey(last)) showCategoryWide(last);
+            else for (Object[] cat : CATEGORIES) if (cat != null && settingGroups.containsKey(cat[0])) { showCategoryWide((String) cat[0]); break; }
         }
     }
 
@@ -4218,6 +4222,7 @@ final class Panels {
         List<View> views = settingGroups.get(name);
         if (views == null || settingsDetail == null) return;
         openCategory = name;
+        a.getSharedPreferences("ui", 0).edit().putString("lastSettings", name).apply();
         settingsDetail.removeAllViews();
         TextView t = Ui.text(a, name, 22, Ui.TEXT, true);
         t.setPadding(Ui.dp(4), Ui.dp(6), 0, 0);
@@ -4232,14 +4237,18 @@ final class Panels {
     }
 
     /** What's inside each group, under its name. */
-    private static String groupHint(String name) {
+    private String groupHint(String name) {
         switch (name) {
+            case "Sync & updates":
+                // live: an update waiting, or how sync is doing
+                if (a.updater != null && a.updater.ready() != null) return "Tern " + a.updater.readyName() + " is ready to install";
+                if (a.sync != null && a.sync.on()) return "Sync: " + a.sync.status();
+                return "Your devices, app updates";
             case "Toolbar & gestures": return "Layout, toolbar, swipes";
             case "Appearance": return "Style, theme, icon, text size";
             case "Privacy & security": return "Shield, privacy, passwords";
             case "General": return "Search, default browser, media, wellbeing";
             case "Assistant & extensions": return "AI assistant, extensions, Boosts";
-            case "Sync & updates": return "Your devices, app updates";
             default: return null;
         }
     }
@@ -4259,9 +4268,10 @@ final class Panels {
         row.removeViewAt(idx);
         LinearLayout col = Ui.col(a);
         ((TextView) t).setPadding(0, 0, 0, 0);
-        col.addView(t);
+        // the title kept the row's "fill the width" size; in a column that made it zero wide and the row huge
+        col.addView(t, Ui.lp(-1, -2));
         TextView h = Ui.single(Ui.text(a, hint, 12.5f, Ui.MUTED, false));
-        col.addView(h);
+        col.addView(h, Ui.lp(-1, -2));
         col.setPadding(Ui.dp(14), Ui.dp(7), 0, Ui.dp(7));
         row.addView(col, idx, new LinearLayout.LayoutParams(0, -2, 1f));
     }
@@ -4777,8 +4787,6 @@ final class Panels {
         c.addView(section("Smart swipes"));
         c.addView(switchRow("Two-finger tap opens in a new tab", "Tap a link with two fingers to open it in the background", gest("twoTap"), new Toggled() { public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("g_twoTap", on).apply(); } }));
         c.addView(Ui.divider(a));
-        c.addView(switchRow("Pinch in to see all tabs", "On a page that's fully zoomed out", gest("pinchTabs"), new Toggled() { public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("g_pinchTabs", on).apply(); } }));
-        c.addView(Ui.divider(a));
         c.addView(switchRow("Shake to reopen a closed tab", null, gest("shake"), new Toggled() { public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("g_shake", on).apply(); a.applyShake(); } }));
         c.addView(Ui.divider(a));
         c.addView(switchRow("Swipe back twice to leave", "Stops Tern closing by accident when there's nothing left to go back to", a.getSharedPreferences("ui", 0).getBoolean("backTwice", true), new Toggled() { public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("backTwice", on).apply(); } }));
@@ -4788,7 +4796,7 @@ final class Panels {
         c.addView(switchRow("Swipe the toolbar", "Sideways: switch tab · Up: all tabs", Gestures.barSwipes(a), new Toggled() { public void set(boolean on) { Gestures.set(a, "bar", on); } }));
         c.addView(Ui.divider(a));
         c.addView(switchRow("Hold a link to Peek", "Preview and scroll it, then open it where you left off. Link options are in the preview", peekOnHold(), new Toggled() { public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("peekHold", on).apply(); } }));
-        c.addView(switchRow("Pinch out of a page to see tabs", "Pinch in on a page that's fully zoomed out", a.getSharedPreferences("ui", 0).getBoolean("pinchTabs", true), new Toggled() { public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("pinchTabs", on).apply(); } }));
+        c.addView(switchRow("Pinch in to see all tabs", "On a page that's already fully zoomed out", a.getSharedPreferences("ui", 0).getBoolean("pinchTabs", true), new Toggled() { public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("pinchTabs", on).apply(); } }));
         c.addView(switchRow("Swipe tabs away to close them", "In the tab overview", Gestures.cardSwipe(a), new Toggled() { public void set(boolean on) { Gestures.set(a, "cards", on); } }));
 
         c.addView(section("General"));
