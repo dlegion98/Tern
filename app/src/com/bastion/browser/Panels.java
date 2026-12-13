@@ -395,13 +395,27 @@ final class Panels {
         e.setSingleLine(true);
         e.setTextColor(Ui.TEXT);
         e.setHintTextColor(Ui.MUTED);
+        e.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        e.setSelectAllOnFocus(true);   // renaming usually means replacing: one tap of a key does it
         FrameLayout f = new FrameLayout(a);
         f.setPadding(Ui.dp(20), Ui.dp(8), Ui.dp(20), 0);
         f.addView(e);
-        dialog().setTitle(title).setView(f)
+        final AlertDialog dlg = dialog().setTitle(title).setView(f)
                 .setPositiveButton("OK", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) { h.done(e.getText().toString()); }
-                }).setNegativeButton("Cancel", null).show();
+                }).setNegativeButton("Cancel", null).create();
+        // the keyboard comes up with the dialog, and its Done key saves, like tapping OK
+        if (dlg.getWindow() != null) dlg.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        e.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView v, int id, KeyEvent ev) {
+                if (!dlg.isShowing()) return true;
+                dlg.dismiss();
+                h.done(e.getText().toString());
+                return true;
+            }
+        });
+        dlg.show();
+        e.requestFocus();
     }
 
     private View flashChip;
@@ -419,6 +433,7 @@ final class Panels {
         t.setPadding(Ui.dp(18), Ui.dp(9), Ui.dp(18), Ui.dp(9));
         t.setBackground(Ui.glass(20, 0.94f));
         t.setElevation(Ui.dp(10));
+        t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);   // read out by TalkBack, not just shown
         FrameLayout.LayoutParams lp = Ui.flp(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         // never on top of a snackbar: sit just above it
         lp.bottomMargin = a.barInset() + Ui.dp(4) + (snack != null && snack.getParent() != null ? Math.max(snack.getHeight(), Ui.dp(52)) + Ui.dp(8) : 0);
@@ -1128,7 +1143,7 @@ final class Panels {
         // menu (the icon at the left of the address field); swipe the bar sideways for other tabs, up for all tabs.
         pillReload = null;
         ImageButton back = Ui.iconButton(a, R.drawable.ic_back, Ui.TEXT, 0, 48, "Back");
-        click(back, new Runnable() { public void run() { WebView w = a.currentWebView(); if (w != null && w.canGoBack()) a.goBackSmart(w); } });
+        click(back, new Runnable() { public void run() { a.toolbarBack(); } });
         longClick(back, new Runnable() { public void run() { historyMenu(true); } });
         navBack.clear(); navFwd.clear(); navBack.add(back);
         bar.addView(back, Ui.lp(Ui.dp(48), Ui.dp(48)));
@@ -1175,7 +1190,7 @@ final class Panels {
         col.addView(urlText, Ui.margins(Ui.lp(-1, -2), 2, 0, 2, 0));
         col.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1f));
         ImageButton back = Ui.iconButton(a, R.drawable.ic_back, a.accent(), 0, 46, "Back");
-        click(back, new Runnable() { public void run() { WebView w = a.currentWebView(); if (w != null && w.canGoBack()) a.goBackSmart(w); } });
+        click(back, new Runnable() { public void run() { a.toolbarBack(); } });
         longClick(back, new Runnable() { public void run() { historyMenu(true); } });
         ImageButton fwd = Ui.iconButton(a, R.drawable.ic_forward, a.accent(), 0, 46, "Forward");
         click(fwd, new Runnable() { public void run() { WebView w = a.currentWebView(); if (w != null && w.canGoForward()) w.goForward(); } });
@@ -1310,7 +1325,7 @@ final class Panels {
         side.setContentDescription((a.store.sidebarDocked ? "Hide sidebar" : "Show sidebar") + ". Hold to switch between icons and titles");
         bar.addView(side);
         ImageButton back = Ui.iconButton(a, R.drawable.ic_back, a.accent(), 0, 44, "Back");
-        click(back, new Runnable() { public void run() { WebView w = a.currentWebView(); if (w != null && w.canGoBack()) a.goBackSmart(w); } });
+        click(back, new Runnable() { public void run() { a.toolbarBack(); } });
         ImageButton fwd = Ui.iconButton(a, R.drawable.ic_forward, a.accent(), 0, 44, "Forward");
         click(fwd, new Runnable() { public void run() { WebView w = a.currentWebView(); if (w != null && w.canGoForward()) w.goForward(); } });
         navBack.clear(); navFwd.clear(); navBack.add(back); navFwd.add(fwd);
@@ -1511,8 +1526,10 @@ final class Panels {
         updateStoreChip(url);
         // back / forward fade when there's nowhere to go
         WebView nw = a.currentWebView();
-        boolean cb = nw != null && nw.canGoBack(), cf = nw != null && nw.canGoForward();
-        for (View v : navBack) { v.setAlpha(cb ? 1f : 0.32f); v.setContentDescription(cb ? "Back" : "Back (nothing to go back to)"); }
+        MainActivity.Opener ro = navBack.isEmpty() ? null : a.returnOpener();
+        boolean cb = nw != null && (nw.canGoBack() || ro != null), cf = nw != null && nw.canGoForward();
+        String backTo = ro == null ? null : ro.label;
+        for (View v : navBack) { v.setAlpha(cb ? 1f : 0.32f); v.setContentDescription(ro != null ? (backTo == null ? "Back to the app" : "Back to " + backTo) : cb ? "Back" : "Back (nothing to go back to)"); }
         for (View v : navFwd) v.setAlpha(cf ? 1f : 0.32f);
         if (pageTitle != null) pageTitle.setText(t == null || Store.HOME.equals(url) ? "New tab" : Ui.prettyName(t.title, t.url));
         if (ttTitle != null) {
@@ -3324,7 +3341,7 @@ final class Panels {
         // (4) look for it on the page you're on
         final Store.Tab onTab = a.currentTab();
         if (!looksUrl && sc == null && onTab != null && !Store.HOME.equals(onTab.url)) out.add(new Cmd(R.drawable.ic_search, "Find “" + q + "” on this page", "§Go", null, new Runnable() {
-            public void run() { lastFind = q; findBar(); }
+            public void run() { findText(q); }
         }));
         if (q.equals(sugQuery)) for (final String sug : sugList) {
             if (sug.equalsIgnoreCase(q)) continue;
@@ -3746,11 +3763,12 @@ final class Panels {
         sp.edit().putString("seenVersion", v).apply();
         if (!force && (seen.isEmpty() || seen.equals(v) || !sp.getBoolean("showWhatsNew", true))) return;   // first install, nothing new, or turned off
         String[][] items = {
-                {"Tabs remember where they've been", "Undo after closing a tab puts it back in its place with its back history. Tabs that sleep to save memory, switch between light and dark, or move to another Space keep their history too."},
-                {"Music keeps playing", "With lots of tabs open, Tern no longer puts a tab to sleep while it's playing or while you're halfway through typing in it."},
-                {"Easier to read messages", "Longer messages wrap instead of getting cut off, stay up long enough to read and no longer sit on top of Undo bars, which also fit better on the folded screen."},
-                {"Smoother sheets and search", "The page brightens as you drag a sheet down, and the mic steps aside for ✕ while you type in the search bar."},
-                {"Small fixes", "Closing Find in page with Back clears the highlights. \"Download again?\" only asks if you still have the file, and Open it opens the file. Updates download and install more reliably, and leaving the app is a little quicker."}};
+                {"Closed tabs come back whole", "Shake to reopen, Ctrl+Shift+T, \"Reopen closed tab\" and Undo after closing several tabs now bring tabs back in their places with their back history, even tabs that were asleep."},
+                {"Find in page that finds", "Picking \"Find on page\" on selected text, or \"Find … on this page\" in the search bar, shows the matches straight away."},
+                {"Back to where you came from", "On a link opened from another app, the toolbar Back button takes you back to that app, just like the Back gesture."},
+                {"A friendlier tab overview", "It opens on your current tab even with pinned tabs, keeps your search and place when you close a tab, and on the folded screen Search tabs sits at the bottom in reach of your thumb. Go opens the first match."},
+                {"Quicker gestures and typing", "Flick a tab card or a message to close it. Rename boxes open with the keyboard up and the text selected, and Done saves."},
+                {"Small fixes", "Flex mode no longer flickers when the hinge is near the edge of the angle, TalkBack reads out messages, and a rare crash when a page finishes loading is fixed."}};
         LinearLayout c = Ui.col(a);
         c.addView(Ui.text(a, "What's new in Tern " + v, 20, Ui.TEXT, true));
         for (String[] it : items) {
@@ -5609,7 +5627,10 @@ final class Panels {
 
     private String lastFind = "";
 
-    void findText(String q) { lastFind = q; findBar(); }
+    void findText(String q) { lastFind = q; findQuiet = true; findBar(); }
+
+    /** Set by findText: the search came with the words to find, so the keyboard can stay down. */
+    private boolean findQuiet;
 
     /** The open find bar and its page: however it closes (Back, ✕, Esc) the highlights go with it. */
     private View findWrap;
@@ -5672,7 +5693,14 @@ final class Panels {
         wrap.setClickable(false);
         wrap.setTag("noblur");
         a.pushOverlay(wrap);
+        // text carried in (a selection, "find …" in the search bar, or last time's search) is searched straight away;
+        // the watcher above only hears typing, so without this the matches never showed
+        final boolean preset = in.getText().length() > 0;
+        if (preset) w.findAllAsync(in.getText().toString());
         in.requestFocus();
+        boolean handedIn = findQuiet;
+        findQuiet = false;
+        if (preset && handedIn) return;   // came with text to look for: show the matches, not the keyboard
         in.postDelayed(new Runnable() {
             public void run() {
                 InputMethodManager im = (InputMethodManager) a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
@@ -6703,6 +6731,7 @@ final class Panels {
         st.setMaxLines(3);
         st.setEllipsize(android.text.TextUtils.TruncateAt.END);
         st.setPadding(0, Ui.dp(12), 0, Ui.dp(12));
+        st.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         bar.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
         bar.setMinimumHeight(Ui.dp(52));
         bar.setGravity(Gravity.CENTER_VERTICAL);

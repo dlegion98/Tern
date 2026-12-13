@@ -403,7 +403,9 @@ final class Gestures {
                             return true;
                         }
                         armed = false;
-                        if (e.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(dx) >= Math.max(v.getWidth() * 0.35f, Ui.dp(64))) {
+                        // a quick flick closes it too, without dragging all the way (One UI / iOS)
+                        boolean sideFlick = Math.abs(dx) > Ui.dp(44) && e.getEventTime() - t0 < 250;
+                        if (e.getActionMasked() == MotionEvent.ACTION_UP && (Math.abs(dx) >= Math.max(v.getWidth() * 0.35f, Ui.dp(64)) || sideFlick)) {
                             v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                             v.animate().translationX(Math.signum(dx) * v.getWidth() * 1.4f).alpha(0f).setDuration(Ui.d(180))
                                     .setListener(new AnimatorListenerAdapter() { public void onAnimationEnd(Animator x) { onDismiss.run(); } }).start();

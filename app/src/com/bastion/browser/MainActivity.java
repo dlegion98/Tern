@@ -403,6 +403,22 @@ public class MainActivity extends Activity implements SensorEventListener {
         leaveApp();
     }
 
+    /** The opener of the current tab, when going back now would return to the app that sent the link. */
+    Opener returnOpener() {
+        Store.Tab cur = currentTab();
+        WebView w = currentWebView();
+        Opener o = cur == null ? null : openers.get(cur.id);
+        return o != null && w != null && w.copyBackForwardList().getCurrentIndex() <= o.base ? o : null;
+    }
+
+    /** The toolbar's Back: the page before, or (on the first page of a link from another app) back to that app, like the system Back. */
+    void toolbarBack() {
+        WebView w = currentWebView();
+        Opener o = returnOpener();
+        if (o != null) { returnToApp(currentTab(), o); return; }
+        if (w != null && w.canGoBack()) goBackSmart(w);
+    }
+
     private long lastBackAt;
 
     /** Nothing left to go back to: ask for a second swipe before Tern goes to the background. */
@@ -538,6 +554,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     /** Runs Tern's page tools: restores typed text, and works out which smart buttons this page needs. */
     void pageTools(final WebView w, final boolean loaded) {
+        if (w == null) return;
         if (loaded) {
             // a tab that was unloaded to save memory comes back where you left it
             for (java.util.Map.Entry<String, WebView> e : webviews.entrySet()) {
@@ -582,7 +599,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     /** Swipe the bar: change tab with a little slide so it's clear which way you went. */
     void swipeTab(int dir) {
         Store.Space s = store.space();
-        if (s.tabs.size() < 2) { panels.flash(dir > 0 ? "No more tabs" : "No more tabs"); return; }
+        if (s.tabs.size() < 2) { panels.flash("This is your only tab"); return; }
         quietSwitch = true;
         switchTabRelative(dir);
         quietSwitch = false;
@@ -912,7 +929,18 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     public void onAccuracyChanged(Sensor s, int a) {}
 
-    boolean halfOpen() { return hasHinge && hingeAngle > 35 && hingeAngle < 150; }
+    private boolean wasHalfOpen;
+
+    /**
+     * Half-open (Flex mode). Entering and leaving use slightly different angles, so holding the hinge near the edge
+     * doesn't flip the whole layout back and forth.
+     */
+    boolean halfOpen() {
+        if (!hasHinge) return false;
+        boolean now = wasHalfOpen ? hingeAngle > 28 && hingeAngle < 158 : hingeAngle > 35 && hingeAngle < 150;
+        wasHalfOpen = now;
+        return now;
+    }
 
     /** True when the fold line runs horizontally across the screen (laptop-style posture). */
     boolean horizontalFold() {
@@ -1701,42 +1729,104 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     /** Closes several tabs at once (one rebuild, one Undo that brings them all back). */
     void closeTabs(List<Store.Tab> list, String what) {
-        final List<String> urls = new ArrayList<>();
+        final List<Closed> closed = new ArrayList<>();
         Store.Space s = null;
         for (Store.Tab t : new ArrayList<>(list)) {
             Store.Space ts = store.spaceOf(t);
             if (ts == null) continue;
             s = ts;
+            if (!Store.HOME.equals(t.url)) closed.add(remember(t, ts, ts.tabs.indexOf(t)));   // before its page goes
             ts.tabs.remove(t);
             openers.remove(t.id);
             mediaPlaying.remove(t.id);
             dirtyTabs.remove(t.id);
             extRt.onTabRemoved(t, webviews.get(t.id));
             destroyWebView(t.id);
+            feat.forgetThumb(t.id);
             forgetIfClosed(t.url);
-            if (!Store.HOME.equals(t.url)) {
-                urls.add(t.url);
-                if (!ts.isPrivate) store.archive.add(0, new Store.Item(Ui.prettyName(t.title, t.url), t.url, ts.name, System.currentTimeMillis()));
-            }
+            if (!Store.HOME.equals(t.url) && !ts.isPrivate)
+                store.archive.add(0, new Store.Item(Ui.prettyName(t.title, t.url), t.url, ts.name, System.currentTimeMillis()));
         }
         if (s == null) return;
-        if (s.tabs.isEmpty()) store.newTab(s, Store.HOME);
+        final Store.Tab filler = s.tabs.isEmpty() ? store.newTab(s, Store.HOME) : null;
         if (store.findTab(s.currentTab) == null) s.currentTab = s.tabs.get(s.tabs.size() - 1).id;
         for (int p = 0; p < 2; p++) if (paneTab[p] != null && store.findTab(paneTab[p]) == null) paneTab[p] = p == 0 ? s.currentTab : null;
         if (paneTab[1] != null && paneTab[1].equals(paneTab[0])) paneTab[1] = null;
         ui.post(new Runnable() { public void run() { island.render(); } });
         layoutChrome();
-        if (!urls.isEmpty()) {
+        if (!closed.isEmpty()) {
             final Store.Space in = s;
             panels.snackbar(what, "Undo", new Runnable() {
                 public void run() {
                     int si = store.spaces.indexOf(in);
                     if (si >= 0 && si != store.currentSpace) switchSpace(si);
-                    for (String u : urls) openTab(u, true);
-                    refreshChrome();
+                    // every tab comes back in its old place with its history (restored in reverse, so the places line up)
+                    Store.Tab first = null;
+                    for (int k = closed.size() - 1; k >= 0; k--) {
+                        Closed c = closed.get(k);
+                        if (restoreClosed(c, false)) first = c.tab;
+                        else openTab(c.tab.url, true);
+                    }
+                    // the blank tab that stood in for an emptied Space isn't needed any more
+                    if (filler != null && first != null && Store.HOME.equals(filler.url) && in.tabs.contains(filler) && in.tabs.size() > 1) {
+                        in.tabs.remove(filler);
+                        destroyWebView(filler.id);
+                        selectTab(first);
+                    } else refreshChrome();
                 }
             });
         }
+    }
+
+    /** A tab closed in this session, kept so Undo, shake and "Reopen closed tab" bring back the same tab in its place. */
+    static final class Closed {
+        Store.Tab tab;
+        Store.Space space;
+        int index;
+        android.os.Bundle history;
+        String opener;
+    }
+
+    /** Newest first; a handful is plenty (older ones still reopen from Recently closed, just without their history). */
+    final java.util.LinkedList<Closed> recentlyClosed = new java.util.LinkedList<>();
+
+    /** The tab's back history, whether its page is open or asleep. */
+    android.os.Bundle historyOf(String id) {
+        android.os.Bundle b = tabState(id);
+        return b != null ? b : sleptState.get(id);
+    }
+
+    private Closed remember(Store.Tab t, Store.Space s, int index) {
+        Closed c = new Closed();
+        c.tab = t;
+        c.space = s;
+        c.index = index;
+        c.history = historyOf(t.id);
+        c.opener = openedBy.get(t.id);
+        if (!s.isPrivate) {
+            recentlyClosed.addFirst(c);
+            while (recentlyClosed.size() > 8) recentlyClosed.removeLast();
+        }
+        return c;
+    }
+
+    /** Puts a closed tab back where it was, with its history. False if that's no longer possible (its Space is gone). */
+    boolean restoreClosed(Closed c, boolean show) {
+        recentlyClosed.remove(c);
+        // it's open again, so it leaves Recently closed (whichever way it comes back)
+        for (int k = 0; k < Math.min(store.archive.size(), 12); k++)
+            if (c.tab.url.equals(store.archive.get(k).url)) { store.archive.remove(k); break; }
+        Store.Tab already = store.findTab(c.tab.id);
+        if (already != null) { if (show) selectTab(already); return true; }   // already back (shake, then Undo)
+        int si = store.spaces.indexOf(c.space);
+        if (si < 0) return false;
+        if (show && si != store.currentSpace) switchSpace(si);
+        c.space.tabs.add(Math.max(0, Math.min(c.index, c.space.tabs.size())), c.tab);
+        if (c.opener != null) openedBy.put(c.tab.id, c.opener);
+        if (c.history != null) sleptState.put(c.tab.id, c.history);
+        extRt.onTabCreated(c.tab);
+        if (show) selectTab(c.tab);
+        return true;
     }
 
     void closeTab(Store.Tab t, boolean quiet) {
@@ -1746,29 +1836,17 @@ public class MainActivity extends Activity implements SensorEventListener {
         Store.Space s = store.spaceOf(t);
         if (s == null) return;
         final int i = s.tabs.indexOf(t);
-        final android.os.Bundle history = quiet ? null : tabState(t.id);
-        final String opener = openedBy.get(t.id);
+        final Closed rec = quiet || Store.HOME.equals(t.url) ? null : remember(t, s, i);
         s.tabs.remove(t);
         extRt.onTabRemoved(t, webviews.get(t.id));
         destroyWebView(t.id);
         feat.forgetThumb(t.id);
         forgetIfClosed(t.url);
-        if (!quiet && !Store.HOME.equals(t.url)) {
-            final String closedUrl = t.url;
-            final Store.Space closedIn = s;
-            final Store.Tab closed = t;
+        if (rec != null) {
             panels.snackbar("Tab closed", "Undo", new Runnable() {
                 public void run() {
-                    int si = store.spaces.indexOf(closedIn);
-                    if (si >= 0 && si != store.currentSpace) switchSpace(si);
-                    if (!store.archive.isEmpty() && closedUrl.equals(store.archive.get(0).url)) store.archive.remove(0);
-                    if (si < 0 || store.findTab(closed.id) != null) { openTab(closedUrl, false); return; }
                     // the same tab comes back where it was, with its back history
-                    closedIn.tabs.add(Math.max(0, Math.min(i, closedIn.tabs.size())), closed);
-                    if (opener != null) openedBy.put(closed.id, opener);
-                    if (history != null) sleptState.put(closed.id, history);
-                    extRt.onTabCreated(closed);
-                    selectTab(closed);
+                    if (!restoreClosed(rec, true)) openTab(rec.tab.url, false);
                 }
             });
         }
@@ -1816,7 +1894,14 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     void reopenClosedTab() {
         if (store.archive.isEmpty()) { toast("No recently closed tabs"); return; }
-        Store.Item it = store.archive.remove(0);
+        Store.Item it = store.archive.get(0);
+        // closed in this session: the same tab comes back in its place, with its back history
+        for (Closed c : new ArrayList<>(recentlyClosed)) {
+            if (!c.tab.url.equals(it.url)) continue;
+            if (!restoreClosed(c, true)) openTab(c.tab.url, false);
+            return;
+        }
+        store.archive.remove(0);
         openTab(it.url, false);
     }
 

@@ -189,11 +189,29 @@ final class Features {
     /** Set when the overview is rebuilt in place (a tab was closed), so it doesn't replay its entrance. */
     private boolean overviewQuiet, rebuilding;
 
+    private ScrollView ovScroll;
+    private EditText ovFind;
+    /** Carried across a rebuild, so closing a tab doesn't clear your search or jump the grid back. */
+    private String keepQuery;
+    private int keepScroll = -1;
+
     private void rebuildOverview(View p) {
         overviewQuiet = true;
         rebuilding = true;
+        keepQuery = ovFind == null ? null : ovFind.getText().toString();
+        keepScroll = ovScroll == null ? -1 : ovScroll.getScrollY();
         a.removeOverlayNow(p);
         tabOverview();
+    }
+
+    /** The tabs the overview shows, in its order (pinned first), filtered by the search. */
+    private List<Store.Tab> overviewTabs(Store.Space s, String q) {
+        List<Store.Tab> list = new ArrayList<>();
+        for (int pass = 0; pass < 2; pass++) for (Store.Tab t : s.tabs) {
+            if (t.pinned != (pass == 0)) continue;
+            if (q.isEmpty() || (Ui.prettyName(t.title, t.url) + " " + t.url).toLowerCase(java.util.Locale.ROOT).contains(q)) list.add(t);
+        }
+        return list;
     }
 
     /** Tapping a tab zooms into it: the grid grows around the card you picked and fades, revealing the page. */
@@ -232,8 +250,15 @@ final class Features {
         find.setHintTextColor(Ui.MUTED);
         find.setBackground(Ui.round(Ui.dark ? 0xFF2C2C2E : 0xFFE3E3E8, 11));
         find.setPadding(Ui.dp(14), 0, Ui.dp(14), 0);
+        find.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        final String carried = keepQuery;
+        keepQuery = null;
+        if (carried != null && !carried.isEmpty()) find.setText(carried);
+        ovFind = find;
+        // folded, one-handed: the search sits just above the bottom bar, in reach of your thumb (Safari on iPhone)
+        final boolean findLow = !a.wide;
         LinearLayout head = Ui.col(a);
-        head.setPadding(Ui.dp(16), Ui.dp(12), Ui.dp(16), Ui.dp(6));
+        head.setPadding(Ui.dp(16), findLow ? Ui.dp(4) : Ui.dp(12), Ui.dp(16), findLow ? Ui.dp(2) : Ui.dp(6));
         head.addView(find, Ui.lp(-1, Ui.dp(40)));
         if (s.isPrivate) {
             TextView pv = Ui.text(a, "Private · these tabs aren't saved in your history", 13, Ui.dark ? 0xFFCDB8FF : 0xFF5B3FA8, true);
@@ -242,14 +267,18 @@ final class Features {
             pv.setBackgroundColor(Ui.dark ? 0xFF2E2441 : 0xFFEDE6FA);
             p.addView(pv, Ui.lp(-1, -2));
         }
-        if (s.tabs.size() > 4) p.addView(head);
+        // the search shows once there are enough tabs to look through (or you were already searching)
+        boolean showFind = s.tabs.size() > 4 || find.getText().length() > 0;
+        if (showFind && !findLow) p.addView(head);
 
         ScrollView sv = new ScrollView(a);
         sv.setVerticalScrollBarEnabled(false);
+        ovScroll = sv;
         final LinearLayout grid = Ui.col(a);
         grid.setPadding(Ui.dp(16), Ui.dp(10), Ui.dp(16), Ui.dp(24));
         sv.addView(grid);
         p.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        if (showFind && findLow) p.addView(head);
         final ScrollView psv = sv;
         sv.setOnTouchListener(new View.OnTouchListener() {   // pull down at the top to close, like iOS
             float y0 = -1;
@@ -283,10 +312,14 @@ final class Features {
         overviewQuiet = false;
         final ScrollView fsv = sv;
         final Store.Tab curT = cur;
+        final int keptScroll = keepScroll;
+        keepScroll = -1;
         sv.post(new Runnable() {
             public void run() {
-                // start where you are, like Safari: the current tab in view
-                int idx = curT == null ? -1 : s.tabs.indexOf(curT);
+                // rebuilt after closing a tab: stay exactly where you were
+                if (keptScroll >= 0) { fsv.scrollTo(0, keptScroll); return; }
+                // start where you are, like Safari: the current tab in view (counted in the grid's own order, pinned first)
+                int idx = curT == null ? -1 : overviewTabs(s, find.getText().toString().trim().toLowerCase(java.util.Locale.ROOT)).indexOf(curT);
                 int cols = Math.max(2, Math.min(5, a.getResources().getConfiguration().screenWidthDp / 190));
                 if (idx < 0 || grid.getChildCount() == 0) return;
                 View r = grid.getChildAt(Math.min(grid.getChildCount() - 1, idx / cols));
@@ -297,6 +330,19 @@ final class Features {
             public void beforeTextChanged(CharSequence x, int st, int c, int af) {}
             public void onTextChanged(CharSequence x, int st, int b, int c) {}
             public void afterTextChanged(android.text.Editable e) { fill[0].run(); }
+        });
+        // the keyboard's Go key opens the first tab that matches
+        final View fp = p;
+        find.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView v, int id, android.view.KeyEvent e) {
+                String q = find.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+                List<Store.Tab> hits = overviewTabs(s, q);
+                if (q.isEmpty() || hits.isEmpty()) return true;
+                a.hideKeyboard();
+                a.removeOverlay(fp);
+                a.selectTab(hits.get(0));
+                return true;
+            }
         });
 
         // bottom bar
@@ -340,11 +386,7 @@ final class Features {
         float ratio = Math.max(1.1f, Math.min(1.9f, (float) a.root.getHeight() / Math.max(1, a.root.getWidth())));
         int cardW = (a.getResources().getDisplayMetrics().widthPixels - Ui.dp(32) - Ui.dp(14) * (cols - 1)) / cols;
         int thumbH = (int) (cardW * Math.min(ratio, 1.45f));
-        List<Store.Tab> list = new ArrayList<>();
-        for (int pass = 0; pass < 2; pass++) for (Store.Tab t : s.tabs) {   // pinned tabs first
-            if (t.pinned != (pass == 0)) continue;
-            if (q.isEmpty() || (Ui.prettyName(t.title, t.url) + " " + t.url).toLowerCase(java.util.Locale.ROOT).contains(q)) list.add(t);
-        }
+        List<Store.Tab> list = overviewTabs(s, q);   // pinned tabs first
         if (list.isEmpty()) {
             TextView none = Ui.text(a, "No tabs match", 15, Ui.MUTED, false);
             none.setGravity(Gravity.CENTER);

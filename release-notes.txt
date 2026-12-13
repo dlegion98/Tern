@@ -1,13 +1,13 @@
-Undo after closing a tab brings it back in its place, with its back history
-Tabs that sleep to save memory keep their back history when you return
-Switching between light and dark keeps every tab's back history
-Moving a tab to another Space keeps its back history
-Tabs playing music or with unsent typing are no longer put to sleep when you have lots of tabs
-Longer messages wrap onto two lines and stay up long enough to read
-Messages no longer cover the Undo bar, and Undo bars fit long text on the folded screen
-The page behind a sheet brightens as you drag the sheet down
-The mic in the search bar makes way for the clear button while you type
-Closing Find in page with Back now clears the highlights
-"Download again?" only asks if you still have the file, and Open it opens the file
-Updates download and install more reliably
-Leaving the app is a little quicker
+Find in page now searches straight away when you pick "Find on page" on selected text or "Find … on this page" in the search bar
+The toolbar Back button takes you back to the app that opened a link, just like the system Back gesture
+Shaking to reopen, Ctrl+Shift+T and "Reopen closed tab" bring the tab back in its place with its back history
+Undo after closing several tabs puts them all back where they were, with their history
+Undo keeps a tab's back history even if it was asleep when you closed it
+Reopened tabs no longer stay listed under Recently closed
+The tab overview opens on your current tab even when you have pinned tabs
+Closing a tab in the tab overview keeps your search and where you'd scrolled to
+On the folded screen, Search tabs sits at the bottom of the tab overview, and Go opens the first match
+A quick flick closes tab cards and messages, no need to drag all the way
+Rename boxes open with the keyboard up and the text selected, and Done saves
+Flex mode no longer flickers on and off when the hinge is near the edge of the angle
+Messages are read out by TalkBack, and a rare crash when a page finishes loading is fixed
