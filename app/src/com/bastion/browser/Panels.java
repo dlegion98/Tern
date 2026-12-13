@@ -225,9 +225,16 @@ final class Panels {
     private boolean loading;
 
     /** Reload becomes Stop while a page loads (like Chrome). */
+    private View loadOrb;
+
     void setLoading(boolean on) {
         if (on == loading) return;
         loading = on;
+        if (loadOrb != null) {
+            final View o = loadOrb;
+            if (on) { o.setVisibility(View.VISIBLE); o.setScaleX(0.3f); o.setScaleY(0.3f); o.setAlpha(0f); o.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(Ui.d(420)).setInterpolator(Ui.bouncy()).start(); }
+            else o.animate().scaleX(0.3f).scaleY(0.3f).alpha(0f).setDuration(Ui.d(260)).withEndAction(new Runnable() { public void run() { if (!loading) o.setVisibility(View.GONE); } }).start();
+        }
         if (reloadBtn != null) {
             reloadBtn.setImageResource(on ? R.drawable.ic_close : R.drawable.ic_refresh);
             reloadBtn.setContentDescription(on ? "Stop loading" : "Reload");
@@ -947,17 +954,26 @@ final class Panels {
         sv.setVerticalScrollBarEnabled(false);
         sv.setFillViewport(false);
         LinearLayout card = Ui.col(a);
-        card.setPadding(Ui.dp(20), Ui.dp(12), Ui.dp(20), Ui.dp(24));
-        View handle = new View(a);
-        handle.setBackground(Ui.round(Ui.LINE2, 2));
-        LinearLayout.LayoutParams hp = Ui.lp(Ui.dp(36), Ui.dp(4));
+        final boolean glassOs = Ui.style == Ui.LIQUID;
+        card.setPadding(Ui.dp(20), Ui.dp(glassOs ? 1 : 12), Ui.dp(20), Ui.dp(24));
+        View handle;
+        LinearLayout.LayoutParams hp;
+        if (glassOs) {
+            handle = new Ui.Orb(a);   // Glass OS: the orb sits in a scoop carved out of the sheet's top edge
+            hp = Ui.lp(Ui.dp(22), Ui.dp(22));
+            hp.bottomMargin = Ui.dp(8);
+        } else {
+            handle = new View(a);
+            handle.setBackground(Ui.round(Ui.LINE2, 2));
+            hp = Ui.lp(Ui.dp(36), Ui.dp(4));
+            hp.bottomMargin = Ui.dp(14);
+        }
         hp.gravity = Gravity.CENTER_HORIZONTAL;
-        hp.bottomMargin = Ui.dp(14);
         card.addView(handle, hp);
         card.addView(content, Ui.lp(-1, -2));
         sv.addView(card);
         FrameLayout.LayoutParams lp;
-        sv.setBackground(Ui.glass(34, Ui.dark ? 0.90f : 0.86f));
+        sv.setBackground(glassOs ? new Ui.GlassShape(Ui.alpha(Ui.CARD, Ui.dark ? 0.94f : 0.92f), Ui.dp(34), Ui.dp(20), false) : Ui.glass(34, Ui.dark ? 0.90f : 0.86f));
         sv.setElevation(Ui.dp(18));
         sv.setClipToOutline(true);
         if (a.wide) {
@@ -1174,6 +1190,12 @@ final class Panels {
         readRing = new Ring(a);
         readRing.setVisibility(View.GONE);
         p.addView(readRing, Ui.margins(Ui.lp(Ui.dp(14), Ui.dp(14)), 6, 0, 8, 0));
+        loadOrb = null;
+        if (Ui.style == Ui.LIQUID) {
+            loadOrb = new Ui.Orb(a);
+            loadOrb.setVisibility(loading ? View.VISIBLE : View.GONE);
+            p.addView(loadOrb, 1, Ui.lp(Ui.dp(22), Ui.dp(22)));
+        }
         pillMini = Ui.single(Ui.text(a, "", 13, Ui.TEXT, false));
         pillMini.setMaxWidth(Ui.dp(220));
         pillMini.setVisibility(View.GONE);
@@ -1490,7 +1512,7 @@ final class Panels {
             if (shieldChip != null) shieldChip.setVisibility(c ? View.GONE : View.VISIBLE);
             for (int i = 0; i < ((ViewGroup) urlPillView).getChildCount(); i++) {
                 View ch = ((ViewGroup) urlPillView).getChildAt(i);
-                if (ch != urlText && ch != pillMini && ch != readRing) ch.setVisibility(c ? View.GONE : View.VISIBLE);
+                if (ch != urlText && ch != pillMini && ch != readRing) ch.setVisibility(c || (ch == loadOrb && !loading) ? View.GONE : View.VISIBLE);
             }
             urlPillView.setBackground(c ? null : Ui.round(Ui.alpha(Ui.FG, Ui.dark ? 0.07f : 0.05f), 24));
             LinearLayout.LayoutParams pl = (LinearLayout.LayoutParams) urlPillView.getLayoutParams();
@@ -2770,7 +2792,7 @@ final class Panels {
         click(sh, new Runnable() { public void run() { shieldSheet(); } });
         if (hs("shield")) c.addView(sh, Ui.margins(Ui.lp(-1, -2), 0, 26, 0, 0));
         // a new tab's page settles in, section by section (once per tab, not on every refresh)
-        if (!tab.id.equals(lastHomeAnim)) { lastHomeAnim = tab.id; Ui.stagger(c, 12, 35, 40); }
+        if (!tab.id.equals(lastHomeAnim)) { lastHomeAnim = tab.id; Ui.stagger(c, 12, 35, 40); Ui.typeIn(hello); }
         TextView edit = Ui.text(a, "Customise", 13, Ui.MUTED, false);
         edit.setGravity(Gravity.CENTER);
         edit.setPadding(0, Ui.dp(18), 0, Ui.dp(6));
@@ -2991,7 +3013,7 @@ final class Panels {
         if (initial.isEmpty() && !draft.isEmpty() && System.currentTimeMillis() - draftAt < 60000) { in.setText(draft); in.setSelection(draft.length()); }
         LinearLayout box = Ui.row(a);
         box.setPadding(Ui.dp(16), 0, Ui.dp(6), 0);
-        box.setBackground(Ui.glassTint(26, Ui.dark ? 0.8f : 0.76f, a.accent()));
+        box.setBackground(Ui.style == Ui.LIQUID ? new Ui.GlassShape(Ui.alpha(Ui.CARD, 0.92f), Ui.dp(26), 0, true) : Ui.glassTint(26, Ui.dark ? 0.8f : 0.76f, a.accent()));
         box.setElevation(Ui.dp(8));
         box.addView(Ui.icon(a, R.drawable.ic_search, Ui.MUTED, 18));
         box.addView(in, Ui.margins(new LinearLayout.LayoutParams(0, -2, 1f), 10, 0, 0, 0));
@@ -3980,10 +4002,11 @@ final class Panels {
         sp.edit().putString("seenVersion", v).apply();
         if (!force && (seen.isEmpty() || seen.equals(v) || !sp.getBoolean("showWhatsNew", true))) return;   // first install, nothing new, or turned off
         String[][] items = {
-                {"Liquid Glass style", "A new style in Settings › Appearance: clear glass lit from above with bright rims, a deep night background, and a blue accent."},
-                {"Lens switches", "Flip a switch and the knob swells into a clear lens that magnifies the track as it crosses, then bounces into place."},
-                {"Stretchy presses", "Buttons lift and swell under your finger. Toolbar buttons follow your finger a little and stretch, then wobble back like a droplet."},
-                {"Things resolve out of blur", "Sheets, menus, messages and the site name in the address bar come in from a soft blur instead of just fading (Android 12 and later)."}};
+                {"Glass OS", "Liquid Glass is now Glass OS, inspired by Samsung's Fluid AI concept. Pick it in Settings › Appearance › Style."},
+                {"The orb", "A glowing iridescent ring that turns and breathes while a page loads, and sits in a scoop carved out of the top of every sheet."},
+                {"Warm auras", "Your start page glows with soft peach, coral and lavender light, with a breath of your accent."},
+                {"Fluid motion", "Your greeting types itself in, letter by letter out of a blur. Lists pop in like bubbles, the loading line shimmers in iridescent colours, and the search field and your current tab get an iridescent rim."},
+                {"Still here", "Lens switches, stretchy presses and toolbar buttons that follow your finger."}};
         LinearLayout c = Ui.col(a);
         c.addView(Ui.text(a, "What's new in Tern " + v, 20, Ui.TEXT, true));
         for (String[] it : items) {

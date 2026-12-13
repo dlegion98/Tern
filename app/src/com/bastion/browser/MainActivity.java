@@ -2637,7 +2637,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         public void onProgressChanged(WebView view, int p) {
             if (currentWebView() == view) {
                 panels.setLoading(p < 100);
-                progress.setBackgroundColor(accent());
+                if (Ui.style == Ui.LIQUID) {   // Glass OS: the loading line shimmers through the iridescent colours
+                    if (!(progress.getBackground() instanceof android.graphics.drawable.GradientDrawable))
+                        progress.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, Ui.IRIS));
+                } else progress.setBackgroundColor(accent());
                 progress.setPivotX(0);
                 // glide rather than jump, and fade out once the page is in (like Safari)
                 if (p >= 100) {

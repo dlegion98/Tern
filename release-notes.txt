@@ -1,4 +1,5 @@
-New Liquid Glass style in Settings > Appearance
-Switches whose knob turns into a clear lens as it moves
-Stretchy, springy button presses; toolbar buttons follow your finger
-Sheets, menus and messages resolve out of a soft blur
+Liquid Glass is now Glass OS, inspired by Samsung's Fluid AI concept
+A glowing iridescent orb while pages load, and in a scoop at the top of every sheet
+Warm aura glow behind the start page
+Your greeting types itself in; lists pop in like bubbles
+Iridescent loading line, search field rim and current tab rim

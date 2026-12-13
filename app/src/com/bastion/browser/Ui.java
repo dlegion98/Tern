@@ -3,6 +3,7 @@ package com.bastion.browser;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -37,10 +38,10 @@ final class Ui {
     // ------------------------------------------------------------------ overall UI styles
 
     /** The look of the whole app: colours, corners, type, switches and section headers. */
-    static final String[] STYLES = {"iOS", "One UI", "Material You", "HyperOS", "Fluent", "Nothing", "Liquid Glass"};
+    static final String[] STYLES = {"iOS", "One UI", "Material You", "HyperOS", "Fluent", "Nothing", "Glass OS"};
     static final String[] STYLE_NOTES = {"Apple's grouped lists and green switches", "Samsung's big rounded cards and blue switches",
             "Google's tonal colours from your wallpaper", "Xiaomi's clean white and blue", "Windows 11: compact, square, calm", "Monochrome with red, and dot-matrix headings",
-            "Clear glass that catches the light, lens switches and springy, stretchy presses"};
+            "Fluid glass: a glowing orb, warm auras, scooped sheets, lens switches and stretchy presses"};
     static final int IOS = 0, ONEUI = 1, MATERIAL = 2, HYPER = 3, FLUENT = 4, NOTHING = 5, LIQUID = 6;
     static final int[] STYLE_ACCENT_DARK = {0xFF0A84FF, 0xFF3E91FF, 0xFFD0BCFF, 0xFF3482FF, 0xFF60CDFF, 0xFFE8202E, 0xFF3291FF};
     static final int[] STYLE_ACCENT_LIGHT = {0xFF007AFF, 0xFF0381FE, 0xFF6750A4, 0xFF0D84FF, 0xFF005FB8, 0xFFD71921, 0xFF0A74F0};
@@ -520,7 +521,167 @@ final class Ui {
 
     /** Plain background (the coloured glow went with the glass look). */
     static Drawable aurora(int accent) {
+        if (style == LIQUID) return new Aura(accent);
         return new android.graphics.drawable.ColorDrawable(BG);
+    }
+
+    // ------------------------------------------------------------------ Glass OS (fluid glass) building blocks
+
+    /** The iridescent colours of the Glass OS orb and rims: pink, lavender, sky, mint, peach. */
+    static final int[] IRIS = {0xFFFF9BD2, 0xFFB79CFF, 0xFF8EC5FF, 0xFF9FF0D9, 0xFFFFC38A, 0xFFFF9BD2};
+
+    /**
+     * Glass OS start page background: soft warm light pooling in the corners (peach and coral, a breath of your
+     * accent, a little lavender), like the gradient cards in Samsung's Fluid AI concept.
+     */
+    static final class Aura extends Drawable {
+        final int accent;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Aura(int accent) { this.accent = accent; }
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect r = getBounds();
+            c.drawColor(BG);
+            float w = r.width(), h = r.height(), big = Math.max(w, h);
+            blob(c, r.left + w * 0.95f, r.top + h * 0.05f, big * 0.62f, dark ? 0x66FF7A45 : 0x55FF8A55);
+            blob(c, r.left + w * 0.05f, r.top + h * 0.55f, big * 0.55f, alpha(accent, dark ? 0.28f : 0.20f));
+            blob(c, r.left + w * 0.75f, r.top + h * 0.95f, big * 0.55f, dark ? 0x44B79CFF : 0x40B79CFF);
+        }
+        private void blob(android.graphics.Canvas c, float x, float y, float rad, int col) {
+            p.setShader(new android.graphics.RadialGradient(x, y, rad, new int[]{col, col & 0x00FFFFFF}, null, android.graphics.Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, rad, p);
+        }
+        @Override public void setAlpha(int a) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
+    }
+
+    /**
+     * A glass surface: lit from above, a fine rim (iridescent if asked), and optionally a round "bite" scooped
+     * out of its top edge where a floating button nests, the negative space Fluid AI uses everywhere.
+     */
+    static final class GlassShape extends Drawable {
+        final int fill;
+        final float radius, bite;
+        final boolean iris;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Path path = new android.graphics.Path();
+        GlassShape(int fill, float radiusPx, float bitePx, boolean iris) {
+            this.fill = fill; this.radius = radiusPx; this.bite = bitePx; this.iris = iris;
+            rim.setStyle(Paint.Style.STROKE);
+            rim.setStrokeWidth(Math.max(1, dp(iris ? 1.6f : 0.9f)));
+        }
+        @Override protected void onBoundsChange(android.graphics.Rect r) {
+            path.reset();
+            android.graphics.RectF rf = new android.graphics.RectF(r);
+            float rr = Math.min(radius, Math.min(rf.width(), rf.height()) / 2f);
+            path.addRoundRect(rf, rr, rr, android.graphics.Path.Direction.CW);
+            if (bite > 0 && android.os.Build.VERSION.SDK_INT >= 19) {
+                android.graphics.Path hole = new android.graphics.Path();
+                hole.addCircle(rf.centerX(), rf.top, bite, android.graphics.Path.Direction.CW);
+                path.op(hole, android.graphics.Path.Op.DIFFERENCE);
+            }
+            int a = fill >>> 24;
+            p.setShader(new android.graphics.LinearGradient(0, rf.top, 0, rf.bottom,
+                    new int[]{blend(fill, (a << 24) | 0xFFFFFF, dark ? 0.08f : 0.3f), fill, fill}, new float[]{0f, 0.35f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+            if (iris) rim.setShader(new android.graphics.SweepGradient(rf.centerX(), rf.centerY(), IRIS, null));
+            else rim.setShader(new android.graphics.LinearGradient(0, rf.top, 0, rf.bottom, new int[]{dark ? 0x55FFFFFF : 0xCCFFFFFF, dark ? 0x14FFFFFF : 0x33FFFFFF}, null, android.graphics.Shader.TileMode.CLAMP));
+        }
+        @Override public void draw(android.graphics.Canvas c) { c.drawPath(path, p); c.drawPath(path, rim); }
+        @Override public void getOutline(android.graphics.Outline o) {
+            android.graphics.Rect r = getBounds();
+            o.setRoundRect(r, Math.min(radius, Math.min(r.width(), r.height()) / 2f));
+            o.setAlpha(0.99f);
+        }
+        @Override public void setAlpha(int a) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /**
+     * The Glass OS orb: a glowing iridescent ring that slowly turns and breathes. It shows that Tern is working
+     * (loading a page) and sits in the scoop at the top of sheets.
+     */
+    static final class Orb extends View {
+        final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float turn;
+        private android.animation.ValueAnimator spin;
+        Orb(android.content.Context c) {
+            super(c);
+            ring.setStyle(Paint.Style.STROKE);
+            glow.setStyle(Paint.Style.STROKE);
+            setLayerType(LAYER_TYPE_HARDWARE, null);
+        }
+        /** Only turns while you can see it, so a hidden orb costs nothing. */
+        @Override public void onVisibilityAggregated(boolean visible) {
+            super.onVisibilityAggregated(visible);
+            if (visible) start(); else if (spin != null) { spin.cancel(); spin = null; }
+        }
+        private void start() {
+            if (motion == 2 || spin != null || !isAttachedToWindow()) return;
+            spin = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            spin.setDuration(3200);
+            spin.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            spin.setInterpolator(new android.view.animation.LinearInterpolator());
+            spin.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                public void onAnimationUpdate(android.animation.ValueAnimator a) { turn = (Float) a.getAnimatedValue(); invalidate(); }
+            });
+            spin.start();
+        }
+        @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (isShown()) start(); }
+        @Override protected void onDetachedFromWindow() { if (spin != null) { spin.cancel(); spin = null; } super.onDetachedFromWindow(); }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float breathe = 0.5f + 0.5f * (float) Math.sin(turn * Math.PI * 4);
+            float r = Math.min(cx, cy) * 0.62f;
+            android.graphics.SweepGradient sg = new android.graphics.SweepGradient(cx, cy, IRIS, null);
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.setRotate(turn * 360, cx, cy);
+            sg.setLocalMatrix(m);
+            glow.setShader(sg);
+            glow.setStrokeWidth(r * 0.9f);
+            glow.setAlpha((int) (60 + 50 * breathe));
+            glow.setMaskFilter(new android.graphics.BlurMaskFilter(r * 0.5f, android.graphics.BlurMaskFilter.Blur.NORMAL));
+            c.drawCircle(cx, cy, r, glow);
+            ring.setShader(sg);
+            ring.setStrokeWidth(r * 0.42f);
+            c.drawCircle(cx, cy, r, ring);
+            // a white core highlight, like the ring in the concept
+            ring.setShader(null);
+            ring.setColor(0xCCFFFFFF);
+            ring.setStrokeWidth(r * 0.12f);
+            c.drawArc(new android.graphics.RectF(cx - r, cy - r, cx + r, cy + r), 200 + turn * 360, 70, false, ring);
+        }
+    }
+
+    /**
+     * Glass OS type-in: the text appears letter by letter, each letter resolving out of transparency, with the
+     * whole line sharpening from a blur (like "Hello" in the concept).
+     */
+    static void typeIn(final TextView t) {
+        if (style != LIQUID || !rich()) return;
+        final CharSequence full = t.getText();
+        final int n = full.length();
+        if (n == 0) return;
+        final int col = t.getCurrentTextColor();
+        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, n + 3f);
+        va.setDuration(d(Math.min(900, 120 + n * 45L)));
+        va.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                float k = (Float) a.getAnimatedValue();
+                android.text.SpannableString sp = new android.text.SpannableString(full);
+                for (int i = 0; i < n; i++) {
+                    float v = Math.max(0f, Math.min(1f, (k - i) / 3f));
+                    if (v < 1f) sp.setSpan(new android.text.style.ForegroundColorSpan(alpha(col, v)), i, i + 1, 0);
+                }
+                t.setText(sp);
+            }
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            public void onAnimationEnd(android.animation.Animator a) { t.setText(full); }
+        });
+        va.start();
+        materialize(t, 0);
     }
 
     /** Springy "liquid" squeeze when pressed. */
@@ -661,8 +822,9 @@ final class Ui {
             final View v = g.getChildAt(i);
             if (v.getVisibility() != View.VISIBLE) continue;
             v.setAlpha(0f);
-            v.setTranslationY(dp(14));
-            v.animate().alpha(1f).translationY(0).setStartDelay(startDelay + i * step).setDuration(d(420)).setInterpolator(iosEase())
+            v.setTranslationY(dp(style == LIQUID ? 22 : 14));
+            if (style == LIQUID) { v.setScaleX(0.92f); v.setScaleY(0.92f); }
+            v.animate().alpha(1f).translationY(0).scaleX(1f).scaleY(1f).setStartDelay(startDelay + i * step).setDuration(d(style == LIQUID ? 620 : 420)).setInterpolator(style == LIQUID ? bouncy() : iosEase())
                     .withEndAction(new Runnable() { public void run() { v.animate().setStartDelay(0); } }).start();
         }
     }

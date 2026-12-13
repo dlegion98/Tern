@@ -402,7 +402,8 @@ final class Features {
             boolean home = Store.HOME.equals(t.url);
             LinearLayout card = Ui.col(a);
             FrameLayout shot = new FrameLayout(a);
-            shot.setBackground(active ? Ui.roundStroke(Ui.dark ? 0xFF2C2C2E : 0xFFFFFFFF, 16 * Ui.cornerScale, a.accent(), 3f) : Ui.round(Ui.dark ? 0xFF2C2C2E : 0xFFFFFFFF, 16 * Ui.cornerScale));
+            shot.setBackground(active && Ui.style == Ui.LIQUID ? new Ui.GlassShape(Ui.dark ? 0xFF2C2C2E : 0xFFFFFFFF, Ui.dp(16 * Ui.cornerScale), 0, true)
+                    : active ? Ui.roundStroke(Ui.dark ? 0xFF2C2C2E : 0xFFFFFFFF, 16 * Ui.cornerScale, a.accent(), 3f) : Ui.round(Ui.dark ? 0xFF2C2C2E : 0xFFFFFFFF, 16 * Ui.cornerScale));
             shot.setClipToOutline(true);
             shot.setElevation(Ui.dp(active ? 6 : 2));
             int inset = active ? Ui.dp(3) : 0;
