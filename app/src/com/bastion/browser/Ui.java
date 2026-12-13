@@ -37,13 +37,14 @@ final class Ui {
     // ------------------------------------------------------------------ overall UI styles
 
     /** The look of the whole app: colours, corners, type, switches and section headers. */
-    static final String[] STYLES = {"iOS", "One UI", "Material You", "HyperOS", "Fluent", "Nothing"};
+    static final String[] STYLES = {"iOS", "One UI", "Material You", "HyperOS", "Fluent", "Nothing", "Liquid Glass"};
     static final String[] STYLE_NOTES = {"Apple's grouped lists and green switches", "Samsung's big rounded cards and blue switches",
-            "Google's tonal colours from your wallpaper", "Xiaomi's clean white and blue", "Windows 11: compact, square, calm", "Monochrome with red, and dot-matrix headings"};
-    static final int IOS = 0, ONEUI = 1, MATERIAL = 2, HYPER = 3, FLUENT = 4, NOTHING = 5;
-    static final int[] STYLE_ACCENT_DARK = {0xFF0A84FF, 0xFF3E91FF, 0xFFD0BCFF, 0xFF3482FF, 0xFF60CDFF, 0xFFE8202E};
-    static final int[] STYLE_ACCENT_LIGHT = {0xFF007AFF, 0xFF0381FE, 0xFF6750A4, 0xFF0D84FF, 0xFF005FB8, 0xFFD71921};
-    static final float[] STYLE_CORNERS = {1f, 1.15f, 1.1f, 1.05f, 0.38f, 1f};
+            "Google's tonal colours from your wallpaper", "Xiaomi's clean white and blue", "Windows 11: compact, square, calm", "Monochrome with red, and dot-matrix headings",
+            "Clear glass that catches the light, lens switches and springy, stretchy presses"};
+    static final int IOS = 0, ONEUI = 1, MATERIAL = 2, HYPER = 3, FLUENT = 4, NOTHING = 5, LIQUID = 6;
+    static final int[] STYLE_ACCENT_DARK = {0xFF0A84FF, 0xFF3E91FF, 0xFFD0BCFF, 0xFF3482FF, 0xFF60CDFF, 0xFFE8202E, 0xFF3291FF};
+    static final int[] STYLE_ACCENT_LIGHT = {0xFF007AFF, 0xFF0381FE, 0xFF6750A4, 0xFF0D84FF, 0xFF005FB8, 0xFFD71921, 0xFF0A74F0};
+    static final float[] STYLE_CORNERS = {1f, 1.15f, 1.1f, 1.05f, 0.38f, 1f, 1.25f};
     /** Preview swatches: background, card, text (dark) then the same for light. */
     static final int[][] STYLE_SWATCH = {
             {0xFF000000, 0xFF1C1C1E, 0xFFFFFFFF, 0xFFF2F2F7, 0xFFFFFFFF, 0xFF000000},
@@ -51,7 +52,8 @@ final class Ui {
             {0xFF141218, 0xFF211F26, 0xFFE6E0E9, 0xFFFEF7FF, 0xFFF3EDF7, 0xFF1D1B20},
             {0xFF000000, 0xFF1C1C1C, 0xFFFFFFFF, 0xFFF7F7F7, 0xFFFFFFFF, 0xFF000000},
             {0xFF202020, 0xFF2D2D2D, 0xFFFFFFFF, 0xFFF3F3F3, 0xFFFBFBFB, 0xFF1B1B1B},
-            {0xFF000000, 0xFF121212, 0xFFFFFFFF, 0xFFF4F4F4, 0xFFFFFFFF, 0xFF000000}};
+            {0xFF000000, 0xFF121212, 0xFFFFFFFF, 0xFFF4F4F4, 0xFFFFFFFF, 0xFF000000},
+            {0xFF070A12, 0xFF1A2030, 0xFFFFFFFF, 0xFFE9EEF5, 0xFFFFFFFF, 0xFF0B0F19}};
     static int style = IOS;
     /** The current accent (seed) colour, kept for switches and headers. */
     static int seed = 0xFF0A84FF;
@@ -111,6 +113,11 @@ final class Ui {
             case NOTHING:
                 if (isDark) { BG = 0xFF000000; SURFACE = 0xFF121212; SURFACE2 = 0xFF1E1E1E; LINE = 0xFF262626; LINE2 = 0xFF363636; TEXT2 = 0xFFCFCFCF; MUTED = 0xFF8A8A8A; }
                 else { BG = 0xFFF4F4F4; SURFACE = 0xFFFFFFFF; SURFACE2 = 0xFFEBEBEB; LINE = 0xFFE3E3E3; LINE2 = 0xFFCACACA; TEXT2 = 0xFF2E2E2E; MUTED = 0xFF7C7C7C; }
+                break;
+            case LIQUID:
+                // a deep, slightly blue night (or a cool frosted day) so the glass has something to catch light against
+                if (isDark) { BG = 0xFF070A12; SURFACE = 0xFF171C29; SURFACE2 = 0xFF222939; LINE = 0x24FFFFFF; LINE2 = 0x3DFFFFFF; TEXT = 0xFFFFFFFF; TEXT2 = 0xFFD7DCE6; MUTED = 0xFF8C95A8; DIM = 0xFF3A4254; }
+                else { BG = 0xFFE9EEF5; SURFACE = 0xFFFFFFFF; SURFACE2 = 0xFFF1F4F9; LINE = 0x1A0B1530; LINE2 = 0x330B1530; TEXT = 0xFF0B0F19; TEXT2 = 0xFF2A3142; MUTED = 0xFF6B7385; DIM = 0xFFC9D0DC; }
                 break;
             default: break;   // iOS and Material (Material is tinted in applyTonal)
         }
@@ -173,6 +180,11 @@ final class Ui {
         PRIMARY_CONT = dark ? blend(seed, 0xFF000000, 0.62f) : blend(seed, 0xFFFFFFFF, 0.82f);
         ON_PRIMARY_CONT = dark ? blend(seed, 0xFFFFFFFF, 0.70f) : blend(seed, 0xFF000000, 0.55f);
         if (style == ONEUI && !dark) CARD2 = 0xFFF4F4F4;
+        if (style == LIQUID) {   // glass picks up a breath of the accent
+            CARD = blend(SURFACE, seed, dark ? 0.06f : 0.025f);
+            CARD2 = dark ? blend(SURFACE2, seed, 0.08f) : BG;
+            CHIP = blend(SURFACE2, seed, dark ? 0.10f : 0.06f);
+        }
     }
 
     /** The colour of a switch that's on: iOS green, Nothing red, otherwise the accent colour. */
@@ -202,7 +214,13 @@ final class Ui {
 
     static GradientDrawable round(int color, float radiusDp) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
+        if (style == LIQUID && (color >>> 24) > 0x20) {
+            // Liquid Glass: lit from above (a lighter top edge fading into the colour) with a fine bright rim
+            int a = color >>> 24;
+            g.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+            g.setColors(new int[]{blend(color, (a << 24) | 0xFFFFFF, dark ? 0.10f : 0.35f), color, blend(color, (a << 24), dark ? 0.0f : 0.03f)});
+            g.setStroke(Math.max(1, dp(0.8f)), dark ? 0x2EFFFFFF : 0x80FFFFFF);
+        } else g.setColor(color);
         // Fluent is squarer everywhere (pills stay pills: big radii are clamped by the view's height anyway)
         g.setCornerRadius(dp(style == FLUENT && radiusDp < 100 ? Math.min(radiusDp, 8f) : radiusDp));
         return g;
@@ -509,6 +527,21 @@ final class Ui {
     /** iOS button feel: a quick, slight shrink and dim on touch, then a soft spring back. */
     static android.animation.StateListAnimator press() {
         android.animation.StateListAnimator s = new android.animation.StateListAnimator();
+        if (style == LIQUID) {
+            android.animation.ObjectAnimator down = android.animation.ObjectAnimator.ofPropertyValuesHolder((Object) null,
+                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1.07f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 1.07f),
+                    android.animation.PropertyValuesHolder.ofFloat("translationZ", dp(6)));
+            down.setDuration(d(180));
+            down.setInterpolator(new Spring(0.6f, 13f));
+            android.animation.ObjectAnimator up = android.animation.ObjectAnimator.ofPropertyValuesHolder((Object) null,
+                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f),
+                    android.animation.PropertyValuesHolder.ofFloat("translationZ", 0f));
+            up.setDuration(d(560));
+            up.setInterpolator(new Spring(0.5f, 11f));   // a little wobble as it settles, like a droplet
+            s.addState(new int[]{android.R.attr.state_pressed}, down);
+            s.addState(new int[0], up);
+            return s;
+        }
         android.animation.ObjectAnimator down = android.animation.ObjectAnimator.ofPropertyValuesHolder((Object) null,
                 android.animation.PropertyValuesHolder.ofFloat("scaleX", 0.96f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 0.96f),
                 android.animation.PropertyValuesHolder.ofFloat("alpha", 0.72f));
@@ -535,12 +568,79 @@ final class Ui {
             case HYPER: return new Spring(0.76f, 12f);       // HyperOS is known for its bounce
             case FLUENT: return new Spring(0.97f, 14f);      // Windows: settles without overshoot
             case NOTHING: return new Spring(0.9f, 13f);
+            case LIQUID: return new Spring(0.7f, 11f);         // fluid, with a visible overshoot
             default: return new Spring(0.86f, 11f);
         }
     }
 
     /** A slightly livelier spring for small things (chips, the island, toggles). */
-    static android.animation.TimeInterpolator bouncy() { return style == FLUENT ? new Spring(0.9f, 13f) : new Spring(0.72f, 11f); }
+    static android.animation.TimeInterpolator bouncy() { return style == FLUENT ? new Spring(0.9f, 13f) : style == LIQUID ? new Spring(0.55f, 11f) : new Spring(0.72f, 11f); }
+
+    /**
+     * Liquid Glass "materialise": instead of a plain fade, the view comes in from a soft blur and settles sharp
+     * (Android 12+). Labels and new panels use it.
+     */
+    static void materialize(final View v, long delay) {
+        if (style != LIQUID || !rich() || android.os.Build.VERSION.SDK_INT < 31) return;
+        final android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(1f, 0f);
+        va.setStartDelay(delay);
+        va.setDuration(d(420));
+        va.setInterpolator(iosEase());
+        va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                float f = (Float) a.getAnimatedValue();
+                if (f <= 0.01f) { v.setRenderEffect(null); return; }
+                float r = dp(14) * f;
+                v.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.DECAL));
+            }
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            public void onAnimationEnd(android.animation.Animator a) { v.setRenderEffect(null); }
+            public void onAnimationCancel(android.animation.Animator a) { v.setRenderEffect(null); }
+        });
+        va.start();
+    }
+
+    /**
+     * Liquid Glass "pull": while you hold a button and drag, it follows your finger a little way and stretches
+     * along the pull, then springs back when you let go. It never steals the tap.
+     */
+    static void pullable(final View v) {
+        if (style != LIQUID || !rich()) return;
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float x0, y0;
+            public boolean onTouch(View view, android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN: x0 = e.getRawX(); y0 = e.getRawY(); break;
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        float dx = e.getRawX() - x0, dy = e.getRawY() - y0;
+                        float max = dp(10);
+                        // rubber-band: the further you pull, the less it follows
+                        float fx = (float) (max * Math.tanh(dx / (max * 2.5))), fy = (float) (max * Math.tanh(dy / (max * 2.5)));
+                        view.setTranslationX(fx);
+                        view.setTranslationY(fy);
+                        float stretch = Math.min(0.12f, (Math.abs(fx) + Math.abs(fy)) / max * 0.06f);
+                        boolean horiz = Math.abs(fx) >= Math.abs(fy);
+                        view.setScaleX(1.07f + (horiz ? stretch : -stretch / 2));
+                        view.setScaleY(1.07f + (horiz ? -stretch / 2 : stretch));
+                        break;
+                    }
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        view.animate().translationX(0).translationY(0).scaleX(1f).scaleY(1f).setDuration(d(620)).setInterpolator(new Spring(0.45f, 11f)).start();
+                        break;
+                }
+                return false;
+            }
+        });
+    }
+
+    /** Changes a label the Liquid Glass way: the new text resolves out of a blur. Elsewhere it just changes. */
+    static void swapText(TextView t, CharSequence s) {
+        if (s == null || s.toString().contentEquals(t.getText())) return;
+        t.setText(s);
+        materialize(t, 0);
+    }
 
     // ------------------------------------------------------------------ motion settings
 

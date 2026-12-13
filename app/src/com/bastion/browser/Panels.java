@@ -346,6 +346,7 @@ final class Panels {
             default: break;
         }
         if (run != null) click(b, run);
+        Ui.pullable(b);
         // hold a button that has no long-press of its own to rearrange the toolbar
         if (!ownHold) longClick(b, new Runnable() { public void run() { toolbarEditor(a.wide); } });
         return b;
@@ -660,6 +661,7 @@ final class Panels {
         t.setAlpha(0f);
         t.setTranslationY(Ui.dp(10));
         t.animate().alpha(1f).translationY(0).setDuration(Ui.d(160)).start();
+        Ui.materialize(t, 0);
         a.ui.postDelayed(new Runnable() {
             public void run() {
                 if (flashChip != t) return;
@@ -1695,7 +1697,7 @@ final class Panels {
         boolean priv = a.store.space().isPrivate;
         boolean insecure = url != null && url.startsWith("http:");
         String term = url == null ? null : searchTerm(url);
-        if (urlText != null) urlText.setText(Store.HOME.equals(url) ? (priv ? "Private · Search or type URL" : "Search or type URL")
+        if (urlText != null) Ui.swapText(urlText, Store.HOME.equals(url) ? (priv ? "Private · Search or type URL" : "Search or type URL")
                 : extPage != null ? extPage.name : term != null ? "🔍 " + term : (insecure ? "Not secure · " : "") + (Ui.host(url).isEmpty() ? url : Ui.host(url)));
         if (urlText != null) urlText.setTextColor(Store.HOME.equals(url) ? Ui.MUTED : insecure ? 0xFFFF453A : Ui.TEXT);
         if (urlPillView != null && urlPillView.getBackground() != null)
@@ -3978,10 +3980,10 @@ final class Panels {
         sp.edit().putString("seenVersion", v).apply();
         if (!force && (seen.isEmpty() || seen.equals(v) || !sp.getBoolean("showWhatsNew", true))) return;   // first install, nothing new, or turned off
         String[][] items = {
-                {"Your toolbar, your way", "Add, remove and reorder the toolbar buttons, with separate layouts for folded and unfolded. Hold a toolbar button, or go to Settings › Customise toolbar."},
-                {"Settings in one tap", "A Settings button on the new tab page and at the top of the page menu, and Settings can be a toolbar button too."},
-                {"Simpler Settings", "Seven places instead of seventeen, each saying what's inside, with Customise toolbar at the top. Unfolded, Settings opens where you left off, and Sync & updates shows when an update is waiting."},
-                {"Fixes", "Settings rows show their names again, and pinching in on a page opens your tabs once instead of twice."}};
+                {"Liquid Glass style", "A new style in Settings › Appearance: clear glass lit from above with bright rims, a deep night background, and a blue accent."},
+                {"Lens switches", "Flip a switch and the knob swells into a clear lens that magnifies the track as it crosses, then bounces into place."},
+                {"Stretchy presses", "Buttons lift and swell under your finger. Toolbar buttons follow your finger a little and stretch, then wobble back like a droplet."},
+                {"Things resolve out of blur", "Sheets, menus, messages and the site name in the address bar come in from a soft blur instead of just fading (Android 12 and later)."}};
         LinearLayout c = Ui.col(a);
         c.addView(Ui.text(a, "What's new in Tern " + v, 20, Ui.TEXT, true));
         for (String[] it : items) {

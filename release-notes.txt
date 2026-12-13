@@ -1,4 +1,4 @@
-Fixed: Settings rows show their names again (they were blank and very tall)
-Fixed: pinching in on a page opened the tab overview twice
-Unfolded, Settings opens on the section you last used
-Sync & updates shows when an update is waiting
+New Liquid Glass style in Settings > Appearance
+Switches whose knob turns into a clear lens as it moves
+Stretchy, springy button presses; toolbar buttons follow your finger
+Sheets, menus and messages resolve out of a soft blur

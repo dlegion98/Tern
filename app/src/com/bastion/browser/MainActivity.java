@@ -3184,7 +3184,10 @@ public class MainActivity extends Activity implements SensorEventListener {
             v.animate().cancel();
             v.setAlpha(1f); v.setTranslationX(0); v.setTranslationY(0); v.setClickable(true); v.setEnabled(true);
             overlay.bringChildToFront(v);
-        } else overlay.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        } else {
+            overlay.addView(v, new FrameLayout.LayoutParams(-1, -1));
+            Ui.materialize(v, 0);   // Liquid Glass: panels resolve out of a blur instead of just fading
+        }
         overlays.add(v);
         updateBlur();
     }

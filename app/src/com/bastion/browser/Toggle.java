@@ -40,8 +40,8 @@ final class Toggle extends CompoundButton {
         performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
         if (anim != null) anim.cancel();
         anim = ValueAnimator.ofFloat(pos, target);
-        anim.setDuration(Ui.d(340));
-        anim.setInterpolator(Ui.spring());
+        anim.setDuration(Ui.d(Ui.style == Ui.LIQUID ? 520 : 340));
+        anim.setInterpolator(Ui.style == Ui.LIQUID ? new Ui.Spring(0.62f, 11f) : Ui.spring());   // the knob overshoots and settles
         anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             public void onAnimationUpdate(ValueAnimator a) { pos = (Float) a.getAnimatedValue(); invalidate(); }
         });
@@ -71,6 +71,7 @@ final class Toggle extends CompoundButton {
             case Ui.ONEUI: drawPill(c, 46, 26, 10f, Ui.dark ? 0xFF5B5B5B : 0xFFC2C2C2, true); return;
             case Ui.HYPER: drawPill(c, 48, 28, 11f, Ui.dark ? 0xFF3A3A3A : 0xFFE0E0E0, false); return;
             case Ui.NOTHING: drawPill(c, 48, 28, 10f, Ui.dark ? 0xFF2A2A2A : 0xFFDADADA, true); return;
+            case Ui.LIQUID: drawLiquid(c); return;
             default: drawPill(c, 51, 31, 13.5f, Ui.dark ? 0xFF39393D : 0xFFE9E9EA, false);
         }
     }
@@ -155,5 +156,48 @@ final class Toggle extends CompoundButton {
         float cx = left + Ui.dp(10) + Ui.dp(20) * pos, cy = top + th / 2f;
         paint.setColor(mix(Ui.TEXT2, Ui.dark ? 0xFF000000 : 0xFFFFFFFF, pos));
         c.drawCircle(cx, cy, rad, paint);
+    }
+
+    /**
+     * Liquid Glass switch: while it crosses the track the knob swells into a clear lens (about 1.55x) that
+     * magnifies the track under it, then shrinks back to a solid knob and bounces into place.
+     */
+    private void drawLiquid(Canvas c) {
+        float tw = Ui.dp(52), th = Ui.dp(30);
+        float left = (getWidth() - tw) / 2f, top = (getHeight() - th) / 2f;
+        r.set(left, top, left + tw, top + th);
+        int on = Ui.switchOn();
+        int off = Ui.dark ? 0x33FFFFFF : 0x26000000;
+        float p = Math.max(0f, Math.min(1f, pos));
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(mix(off, on, p));
+        c.drawRoundRect(r, th / 2f, th / 2f, paint);
+        // a soft top highlight on the track
+        paint.setColor(0x22FFFFFF);
+        android.graphics.RectF hi = new android.graphics.RectF(left + Ui.dp(4), top + Ui.dp(2), left + tw - Ui.dp(4), top + th * 0.45f);
+        c.drawRoundRect(hi, th / 4f, th / 4f, paint);
+
+        float lens = (float) Math.sin(Math.PI * p);                       // 0 at rest, 1 mid-way
+        float rad = Ui.dp(12.5f) * (1f + 0.55f * lens);
+        float rest = Ui.dp(12.5f);
+        float inset = (th - 2 * rest) / 2f;
+        float cx = left + inset + rest + (tw - 2 * rest - 2 * inset) * pos;   // pos may overshoot: the bounce
+        float cy = top + th / 2f;
+        // shadow
+        paint.setColor(Ui.alpha(0xFF000000, 0.18f * (1f - lens)));
+        c.drawCircle(cx, cy + Ui.dp(1.5f), rad, paint);
+        // body: solid white at rest, clear glass while moving (the track shows through, brighter, like a lens)
+        paint.setColor(Ui.alpha(mix(off, on, p), lens));
+        c.drawCircle(cx, cy, rad, paint);
+        paint.setColor(Ui.alpha(0xFFFFFFFF, 1f - 0.82f * lens));
+        c.drawCircle(cx, cy, rad, paint);
+        // rim light, brighter on top
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Ui.dp(1.2f));
+        paint.setColor(Ui.alpha(0xFFFFFFFF, 0.55f + 0.4f * lens));
+        c.drawArc(new android.graphics.RectF(cx - rad, cy - rad, cx + rad, cy + rad), 200, 140, false, paint);
+        paint.setColor(Ui.alpha(0xFFFFFFFF, 0.18f + 0.2f * lens));
+        c.drawCircle(cx, cy, rad - Ui.dp(0.6f), paint);
+        paint.setStyle(Paint.Style.FILL);
     }
 }
