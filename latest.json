@@ -1,0 +1,10 @@
+{
+  "versionCode": 94,
+  "versionName": "6.0",
+  "sha256": "6ca5eec000713c6680092a57ded5328f292d501e1f91e61f863485c55fbaffc1",
+  "apk": "https://raw.githubusercontent.com/dlegion98/tern/updates/Tern.apk",
+  "notes": [
+    "iOS style: Safari's swipe back, where the page slides away to show the one underneath",
+    "New option, iOS style: Show sites as Safari"
+  ]
+}
