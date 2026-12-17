@@ -95,6 +95,27 @@ public class MainActivity extends Activity implements SensorEventListener {
     final String[] paneTab = new String[2];
     int focusPane = 0;
     View progress;
+
+    // ---------------------------------------------------------------- page pictures for Safari's swipe back
+
+    final java.util.Map<WebView, String> shownUrl = new java.util.WeakHashMap<>();
+    /** The last few pages you left, as pictures (keyed by address), newest last. Small: about a dozen. */
+    final java.util.LinkedHashMap<String, Bitmap> pageShots = new java.util.LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, Bitmap> e) { return size() > 12; }
+    };
+
+    void snapshotPage(WebView w, String url) {
+        if (w.getWidth() == 0 || w.getHeight() == 0 || !w.isShown()) return;
+        try {
+            float sc = 0.5f;
+            Bitmap b = Bitmap.createBitmap((int) (w.getWidth() * sc), (int) (w.getHeight() * sc), Bitmap.Config.RGB_565);
+            android.graphics.Canvas c = new android.graphics.Canvas(b);
+            c.scale(sc, sc);
+            c.translate(-w.getScrollX(), -w.getScrollY());
+            w.draw(c);
+            pageShots.put(url, b);
+        } catch (Throwable ignored) {}
+    }
     Styles.Progress progressDrawable;
     int progressLevel;
     private android.animation.ValueAnimator progressAnim;
@@ -161,6 +182,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         extRt = new ExtRuntime(this, ext);
         panels = new Panels(this);
         sync = new Sync(this);
+        safariIdentity = safariWanted();
         updater = new Updater(this);
         feat = new Features(this);
         ui.postDelayed(new Runnable() { public void run() { feat.tidyThumbs(); } }, 8000);
@@ -1120,6 +1142,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         e.apply();
         Ui.loadLook(this);
         Ui.apply(Ui.dark);
+        applySafariIdentity();
         refreshPalette();
         paintWindow();
         closeOverlays();
@@ -2255,7 +2278,29 @@ public class MainActivity extends Activity implements SensorEventListener {
         return w;
     }
 
+    /**
+     * iOS style, optional: tell websites Tern is Safari (iPhone folded, Mac-style like iPad Safari when you ask
+     * for the desktop site), so they serve the pages they'd give Safari. Tern still renders with Chromium.
+     */
+    static volatile boolean safariIdentity;
+    static final String SAFARI_IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
+    static final String SAFARI_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+
+    boolean safariWanted() { return Ui.style == Ui.IOS && getSharedPreferences("ui", 0).getBoolean("safariUA", false); }
+
+    /** Turns the Safari identity on or off for every open page. */
+    void applySafariIdentity() {
+        boolean on = safariWanted();
+        if (on == safariIdentity) return;
+        safariIdentity = on;
+        for (java.util.Map.Entry<String, WebView> e : webviews.entrySet())
+            e.getValue().getSettings().setUserAgentString(userAgent(WebSettings.getDefaultUserAgent(this), desktopTabs.contains(e.getKey())));
+        WebView w = currentWebView();
+        if (w != null && w.getUrl() != null && w.getUrl().startsWith("http")) w.reload();
+    }
+
     static String userAgent(String base, boolean desktop) {
+        if (safariIdentity) return desktop ? SAFARI_MAC : SAFARI_IPHONE;
         String chromeVer = "131.0.0.0";
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/([\\d.]+)").matcher(base);
         if (m.find()) chromeVer = m.group(1);
@@ -2368,7 +2413,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         } catch (Exception e) { return ""; }
         boolean allowed = store.shieldAllow.contains(host) || store.shieldLevel == 0;
         int seed = (privacySeed ^ host.hashCode()) & 0x3fffffff;
-        return "(" + privacyJs + ")(" + (store.fingerprint && !allowed) + "," + store.gpc + "," + seed + ");(" + mediaJs + ")(" + store.bgPlay + ");";
+        String safari = !safariIdentity ? "" :
+                // match the Safari identity inside the page too: Apple's vendor and platform, no Chrome-only hints
+                "(function(){try{var d=function(o,k,v){Object.defineProperty(o,k,{get:function(){return v},configurable:true})};"
+                + "d(Navigator.prototype,'vendor','Apple Computer, Inc.');d(Navigator.prototype,'platform','iPhone');"
+                + "d(Navigator.prototype,'userAgentData',undefined);try{delete window.chrome}catch(e){}}catch(e){}})();";
+        return "(" + privacyJs + ")(" + (store.fingerprint && !allowed) + "," + store.gpc + "," + seed + ");(" + mediaJs + ")(" + store.bgPlay + ");" + safari;
     }
 
     static boolean desktopOnly(String url) {
@@ -2529,6 +2579,10 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            // keep a picture of the page you're leaving, for Safari's swipe back / forward
+            String was = shownUrl.get(view);
+            if (was != null && url != null && !was.equals(url) && Ui.style == Ui.IOS) snapshotPage(view, was);
+            if (url != null) shownUrl.put(view, url);
             if (webviews.get(tab.id) == view) noteLoad(tab, url);
             if (oneShotHost != null && url != null && url.startsWith("http") && !Shield.sameSite(Ui.host(url), oneShotHost)) {
                 store.shieldAllow.remove(oneShotHost);

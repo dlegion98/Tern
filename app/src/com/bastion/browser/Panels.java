@@ -4033,11 +4033,9 @@ final class Panels {
         sp.edit().putString("seenVersion", v).apply();
         if (!force && (seen.isEmpty() || seen.equals(v) || !sp.getBoolean("showWhatsNew", true))) return;   // first install, nothing new, or turned off
         String[][] items = {
-                {"Every style, its own browser", "Each style in Settings › Appearance now looks, moves and feels like it was made by that company: iOS like Safari, One UI like Samsung Internet, Material You like Chrome, HyperOS like Xiaomi's browser, Fluent like Microsoft Edge, Nothing like Nothing OS, and Glass OS."},
-                {"Their toolbars", "Picking a style sets up its browser's toolbar (Samsung's back · forward · tabs · menu, Chrome's home · tabs · ⋮, Edge's new tab button…). Once you've arranged your own toolbar, styles leave it alone."},
-                {"Their loading", "Safari's thin line, Samsung's bar on a track, Chrome's wavy line with its stop dot, a glowing HyperOS line, Edge's travelling comet, Nothing's dots with a red head, and Glass OS's shimmer."},
-                {"Their start pages", "Safari's Favourites, Samsung's big title low on the screen, Chrome's wordmark and big search box, Edge's search box, Nothing's dot-matrix clock that types itself out."},
-                {"Their feel", "Each style presses, opens sheets and brings lists in its own way: Safari springs, Samsung's calm pop-ups, Chrome's ripples and edge-to-edge sheets, HyperOS's bounce, Edge's quick slides, Nothing's crisp blink."}};
+                {"Safari's swipe back", "In the iOS style, swipe a page sideways and it slides away under your finger, with the page you're going back to waiting underneath, just like Safari. Flick it and it goes."},
+                {"Show sites as Safari", "New in Settings › Appearance (iOS style): websites give you the pages they make for Safari on iPhone. Off unless you turn it on."},
+                {"Every style, its own browser", "iOS like Safari, One UI like Samsung Internet, Material You like Chrome, HyperOS like Xiaomi's browser, Fluent like Edge, Nothing, and Glass OS."}};
         LinearLayout c = Ui.col(a);
         c.addView(Ui.text(a, "What's new in Tern " + v, 20, Ui.TEXT, true));
         for (String[] it : items) {
@@ -4729,6 +4727,13 @@ final class Panels {
         c.addView(section("Appearance"));
         c.addView(stylePicker());
         c.addView(Ui.divider(a));
+        if (Ui.style == Ui.IOS) {
+            c.addView(switchRow("Show sites as Safari", "Websites give you the pages they make for Safari on iPhone (or Mac, when you ask for the desktop site). Pages are still drawn by Android's engine.",
+                    a.getSharedPreferences("ui", 0).getBoolean("safariUA", false), new Toggled() {
+                        public void set(boolean on) { a.getSharedPreferences("ui", 0).edit().putBoolean("safariUA", on).apply(); a.applySafariIdentity(); }
+                    }));
+            c.addView(Ui.divider(a));
+        }
         c.addView(iconPicker(again));
         c.addView(Ui.divider(a));
         c.addView(segRow("Theme", segmented(new String[]{"Auto", "Light", "Dark"}, a.store.theme, new ChoiceHandler() {

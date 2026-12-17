@@ -1,4 +1,2 @@
-Every style now looks and feels like its company's own browser: Safari, Samsung Internet, Chrome, Xiaomi, Edge, Nothing, Glass OS
-Each style brings its browser's toolbar (unless you've arranged your own)
-Each style's own loading indicator: Chrome's wavy line, Edge's comet, Nothing's dots and more
-Each style's own start page, sheets, presses and list motion
+iOS style: Safari's swipe back, where the page slides away to show the one underneath
+New option, iOS style: Show sites as Safari

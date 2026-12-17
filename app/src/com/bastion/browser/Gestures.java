@@ -132,7 +132,21 @@ final class Gestures {
 
         PageNav(MainActivity a) { this.a = a; }
 
-        private int dist() { return Ui.dp(96); }
+        private int dist() { return safari != null ? Math.max(Ui.dp(120), (int) (safari.page.getWidth() * 0.4f)) : Ui.dp(96); }
+
+        /**
+         * iOS style: Safari's swipe. The page itself follows your finger and slides away, the page you're going
+         * back (or forward) to waits underneath, a little behind and dimmed, and comes forward as you swipe.
+         */
+        private static final class SafariSwipe {
+            WebView page;
+            View under, dim;
+            float w;
+        }
+        private SafariSwipe safari;
+        private float lastX;
+        private long lastT;
+        private float vel;
 
         /** Fed every touch on a page. Never consumes the event, so the page still scrolls and clicks normally. */
         void onTouch(WebView w, MotionEvent e) {
@@ -164,13 +178,26 @@ final class Gestures {
                         if (!edge || !can) { if (Math.abs(dx) > Ui.dp(60)) decided = true; return; }
                         dir = d;
                         startX = e.getRawX();
-                        show(e.getRawY());
+                        if (Ui.style == Ui.IOS && Ui.rich() && w.getParent() instanceof android.view.ViewGroup) startSafari(w);
+                        else show(e.getRawY());
                     }
+                    long now = System.currentTimeMillis();
+                    if (now > lastT) vel = (e.getRawX() - lastX) / (now - lastT);
+                    lastX = e.getRawX();
+                    lastT = now;
+                    if (safari != null) { dragSafari(e.getRawX() - startX); break; }
                     float p = Math.max(0f, Math.min(1.2f, (e.getRawX() - startX) * -dir / (float) dist()));
                     update(p);
                     break;
                 }
                 case MotionEvent.ACTION_UP:
+                    if (safari != null) {
+                        float moved = (e.getRawX() - startX) * -dir;
+                        // a flick counts even if it's short, like iOS
+                        releaseSafari(w, moved > safari.w * 0.4f || (vel * -dir > 0.8f && moved > Ui.dp(40)));
+                        dir = 0;
+                        break;
+                    }
                     if (dir != 0 && armed) {
                         WebView cur = w;
                         if (dir < 0) a.goBackSmart(cur); else if (cur.canGoForward()) cur.goForward();
@@ -179,10 +206,87 @@ final class Gestures {
                     dir = 0;
                     break;
                 case MotionEvent.ACTION_CANCEL:
+                    if (safari != null) releaseSafari(w, false);
                     cancel();
                     dir = 0;
                     break;
             }
+        }
+
+        private void startSafari(WebView w) {
+            hideNow();
+            android.view.ViewGroup parent = (android.view.ViewGroup) w.getParent();
+            SafariSwipe s = new SafariSwipe();
+            s.page = w;
+            s.w = w.getWidth();
+            // the page we're heading to: its picture if we have one, otherwise a plain page with its address
+            String target = null;
+            try {
+                android.webkit.WebBackForwardList h = w.copyBackForwardList();
+                android.webkit.WebHistoryItem it = h.getItemAtIndex(h.getCurrentIndex() + dir);
+                if (it != null) target = it.getUrl();
+            } catch (Exception ignored) {}
+            android.graphics.Bitmap shot = target == null ? null : a.pageShots.get(target);
+            FrameLayout under = new FrameLayout(a);
+            under.setBackgroundColor(Ui.BG);
+            if (shot != null) {
+                ImageView iv = new ImageView(a);
+                iv.setScaleType(ImageView.ScaleType.FIT_XY);
+                iv.setImageBitmap(shot);
+                under.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+            } else if (target != null) {
+                android.widget.TextView t = Ui.single(Ui.text(a, Ui.host(target), 15, Ui.MUTED, true));
+                t.setGravity(Gravity.CENTER);
+                under.addView(t, Ui.flp(-1, -2, Gravity.CENTER));
+            }
+            View dim = new View(a);
+            dim.setBackgroundColor(0xFF000000);
+            under.addView(dim, new FrameLayout.LayoutParams(-1, -1));
+            parent.addView(under, parent.indexOfChild(w), new FrameLayout.LayoutParams(w.getWidth(), w.getHeight()));
+            s.under = under;
+            s.dim = dim;
+            // the page gets a soft shadow on its leading edge as it lifts off
+            w.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+            w.setElevation(Ui.dp(12));
+            safari = s;
+            dragSafari(0);
+        }
+
+        private void dragSafari(float dx) {
+            SafariSwipe s = safari;
+            float moved = Math.max(0, Math.min(s.w, dx * -dir));
+            float f = moved / Math.max(1, s.w);
+            s.page.setTranslationX(-dir * moved);
+            // the page underneath starts a third of the way behind and catches up
+            s.under.setTranslationX(dir * s.w * 0.3f * (1 - f));
+            s.dim.setAlpha(0.22f * (1 - f));
+            boolean now = moved > s.w * 0.4f;
+            if (now != armed) { armed = now; if (now) s.page.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); }
+        }
+
+        private void releaseSafari(final WebView w, final boolean go) {
+            final SafariSwipe s = safari;
+            safari = null;
+            armed = false;
+            if (s == null) return;
+            final int d = dir;
+            long ms = Ui.d(go ? 300 : 360);
+            s.under.animate().translationX(go ? 0 : d * s.w * 0.3f).setDuration(ms).setInterpolator(Ui.iosEase()).start();
+            s.dim.animate().alpha(go ? 0f : 0.22f).setDuration(ms).start();
+            s.page.animate().translationX(go ? -d * s.w : 0).setDuration(ms).setInterpolator(go ? Ui.iosEase() : Ui.spring())
+                    .withEndAction(new Runnable() {
+                        public void run() {
+                            if (go) {
+                                // the picture covers the switch while the page loads, then fades
+                                s.under.bringToFront();
+                                if (d < 0) a.goBackSmart(w); else if (w.canGoForward()) w.goForward();
+                                w.setTranslationX(0);
+                                s.under.animate().alpha(0f).setStartDelay(Ui.d(220)).setDuration(Ui.d(220))
+                                        .withEndAction(new Runnable() { public void run() { MainActivity.detach(s.under); } }).start();
+                            } else MainActivity.detach(s.under);
+                            w.setElevation(0);
+                        }
+                    }).start();
         }
 
         private void show(float rawY) {
