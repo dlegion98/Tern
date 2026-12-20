@@ -121,7 +121,7 @@ final class Features {
     }
 
     /** Nearly all one dark colour: the page hadn't drawn yet. */
-    private static boolean blank(Bitmap b) {
+    static boolean blank(Bitmap b) {
         int w = b.getWidth(), h = b.getHeight(), dark = 0, n = 0;
         for (int y = h / 10; y < h; y += Math.max(1, h / 12))
             for (int x = w / 10; x < w; x += Math.max(1, w / 8)) {
@@ -448,16 +448,22 @@ final class Features {
             x.setBackground(Ui.round(0x99000000, 12));
             x.setContentDescription("Close " + (home ? "new tab" : Ui.prettyName(t.title, t.url)));
             final View fcard = card;
-            Panels.click(x, new Runnable() {
+            // the badge stays small, but the spot you can tap is a comfortable 40dp (it was just the 24dp circle)
+            FrameLayout xHit = new FrameLayout(a);
+            xHit.setContentDescription(x.getContentDescription());
+            x.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            xHit.setForeground(new android.graphics.drawable.ColorDrawable(0));   // no square ripple around the round badge
+            Panels.click(xHit, new Runnable() {
                 public void run() {
                     // the card shrinks away, then the grid closes the gap
                     fcard.animate().scaleX(0.82f).scaleY(0.82f).alpha(0f).setDuration(Ui.d(200)).setInterpolator(Ui.iosOut())
                             .withEndAction(new Runnable() { public void run() { a.closeTab(t); rebuildOverview(p); } }).start();
                 }
             });
-            FrameLayout.LayoutParams xl = Ui.flp(Ui.dp(24), Ui.dp(24), Gravity.TOP | Gravity.END);
-            xl.setMargins(0, Ui.dp(7), Ui.dp(7), 0);
-            shot.addView(x, xl);
+            xHit.addView(x, Ui.flp(Ui.dp(24), Ui.dp(24), Gravity.TOP | Gravity.END));
+            xHit.setPadding(0, Ui.dp(7), Ui.dp(7), 0);
+            xHit.setClipToPadding(false);
+            shot.addView(xHit, Ui.flp(Ui.dp(40), Ui.dp(40), Gravity.TOP | Gravity.END));
             card.addView(shot, Ui.lp(-1, thumbH));
             // title under the preview
             LinearLayout cap = Ui.row(a);

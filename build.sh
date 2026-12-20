@@ -18,7 +18,7 @@ rm -rf "$OUT" && mkdir -p "$OUT/gen" "$OUT/classes"
 
 aapt package -f -m -M app/AndroidManifest.xml -S app/res -A app/assets -I "$SDK" \
   -J "$OUT/gen" -F "$OUT/bastion.unsigned.apk" --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 94 --version-name 6.0
+  --version-code 95 --version-name 6.1
 
 if ! javac --release 8 -proc:none -nowarn -encoding UTF-8 -Xlint:-options -cp "$SDK" -d "$OUT/classes" \
   $(find app/src "$OUT/gen" -name '*.java') > "$OUT/javac.log" 2>&1; then

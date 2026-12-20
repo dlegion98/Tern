@@ -990,15 +990,17 @@ final class Panels {
             // drag the sheet down (from its top, or anywhere once its list is scrolled to the top) to close it
             final ScrollView fsv = sv;
             sv.setOnTouchListener(new View.OnTouchListener() {
-                float y0, last; long t0; boolean dragging;
+                float y0, last, off; long t0; boolean dragging;
                 public boolean onTouch(View v, MotionEvent e) {
                     switch (e.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN: dragging = false; return false;
                         case MotionEvent.ACTION_MOVE: {
                             y0 = downY[0];
                             t0 = downAt[0];
-                            float dy = e.getRawY() - y0;
-                            if (!dragging && dy > Ui.dp(10) && fsv.getScrollY() == 0) dragging = true;
+                            float raw = e.getRawY() - y0;
+                            // the sheet follows from where the drag began, instead of jumping down by the start distance
+                            if (!dragging && raw > Ui.dp(10) && fsv.getScrollY() == 0) { dragging = true; off = raw; }
+                            float dy = raw - off;
                             if (dragging) {
                                 fsv.setTranslationY(Math.max(0, dy));
                                 // the dimmed page behind brightens as the sheet goes, like iOS
@@ -1479,6 +1481,8 @@ final class Panels {
         }
         if (liquidBar == null || w != a.currentWebView() || a.wide) return;
         if (y < Ui.dp(48)) { scrollAcc = 0; setBarCollapsed(false); return; }
+        // reached the end of the page: the toolbar comes back, like Safari, so the next step is in reach
+        if (dy > 0 && !w.canScrollVertically(1)) { scrollAcc = 0; setBarCollapsed(false); return; }
         if ((dy > 0) != (scrollAcc > 0)) scrollAcc = 0;
         scrollAcc += dy;
         if (scrollAcc > Ui.dp(28)) setBarCollapsed(true);
@@ -4033,9 +4037,10 @@ final class Panels {
         sp.edit().putString("seenVersion", v).apply();
         if (!force && (seen.isEmpty() || seen.equals(v) || !sp.getBoolean("showWhatsNew", true))) return;   // first install, nothing new, or turned off
         String[][] items = {
-                {"Safari's swipe back", "In the iOS style, swipe a page sideways and it slides away under your finger, with the page you're going back to waiting underneath, just like Safari. Flick it and it goes."},
-                {"Show sites as Safari", "New in Settings › Appearance (iOS style): websites give you the pages they make for Safari on iPhone. Off unless you turn it on."},
-                {"Every style, its own browser", "iOS like Safari, One UI like Samsung Internet, Material You like Chrome, HyperOS like Xiaomi's browser, Fluent like Edge, Nothing, and Glass OS."}};
+                {"Smoother swipe back", "In the iOS style, tapping a link no longer hitches while Tern keeps a picture of the page you're leaving. Swiping back shows the right page even after a sign-in or tracking hop, and putting a second finger down springs the page back."},
+                {"Toolbar at the end of a page", "Scroll to the bottom of a page and the toolbar comes back, like Safari, so the next tap is under your thumb."},
+                {"Steadier and lighter", "Connecting a keyboard no longer resets the toolbar (or what you were typing), pages waiting to reload when you're back online no longer pile up, and swipe-back pictures are let go when your phone is short of memory."},
+                {"Small things", "Tab close buttons are easier to hit, sheets follow your finger without a jump, the Undo countdown shows with Reduce motion on, the \"Can't open this page\" screen wears your style's colour, and update checks retry sooner after you were offline."}};
         LinearLayout c = Ui.col(a);
         c.addView(Ui.text(a, "What's new in Tern " + v, 20, Ui.TEXT, true));
         for (String[] it : items) {
@@ -7101,7 +7106,8 @@ final class Panels {
         holderF.setElevation(Ui.dp(8));
         a.chipLayer.addView(holderF, lp);
         snack = holderF;
-        timer.animate().scaleX(0f).setDuration(Ui.d(life)).setInterpolator(new android.view.animation.LinearInterpolator()).start();
+        // the countdown is information, not decoration: it runs at full length even with Reduce motion on
+        timer.animate().scaleX(0f).setDuration(life).setInterpolator(new android.view.animation.LinearInterpolator()).start();
         final View sb = holderF;
         Gestures.swipeAway(holderF, new Runnable() { public void run() { if (snack == sb) snack = null; MainActivity.detach(sb); } });
         a.ui.postDelayed(new Runnable() {

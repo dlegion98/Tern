@@ -155,12 +155,17 @@ final class Gestures {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getRawX();
                     downY = e.getRawY();
+                    lastX = downX;
+                    lastT = System.currentTimeMillis();
+                    vel = 0;
                     dir = 0;
                     armed = false;
                     decided = false;
                     if (w instanceof NavWebView) ((NavWebView) w).overscrolledX = false;
                     break;
                 case MotionEvent.ACTION_POINTER_DOWN:
+                    // a second finger mid-swipe means a pinch: the page springs back rather than staying half moved
+                    if (safari != null) { releaseSafari(w, false); dir = 0; }
                     cancel();
                     decided = true; // pinch zoom
                     break;
@@ -182,7 +187,8 @@ final class Gestures {
                         else show(e.getRawY());
                     }
                     long now = System.currentTimeMillis();
-                    if (now > lastT) vel = (e.getRawX() - lastX) / (now - lastT);
+                    // smoothed, so one jittery sample at the end doesn't decide whether a flick counts
+                    if (now > lastT) vel = 0.6f * ((e.getRawX() - lastX) / (now - lastT)) + 0.4f * vel;
                     lastX = e.getRawX();
                     lastT = now;
                     if (safari != null) { dragSafari(e.getRawX() - startX); break; }
@@ -223,7 +229,9 @@ final class Gestures {
             String target = null;
             try {
                 android.webkit.WebBackForwardList h = w.copyBackForwardList();
-                android.webkit.WebHistoryItem it = h.getItemAtIndex(h.getCurrentIndex() + dir);
+                // back skips redirect hops (as going back does), so show the page you'll really land on
+                int steps = dir < 0 ? a.backSteps(w) : 1;
+                android.webkit.WebHistoryItem it = h.getItemAtIndex(h.getCurrentIndex() + (steps == 0 ? dir : steps));
                 if (it != null) target = it.getUrl();
             } catch (Exception ignored) {}
             android.graphics.Bitmap shot = target == null ? null : a.pageShots.get(target);
@@ -278,6 +286,7 @@ final class Gestures {
                         public void run() {
                             if (go) {
                                 // the picture covers the switch while the page loads, then fades
+                                a.pageCoveredUntil = System.currentTimeMillis() + 800;
                                 s.under.bringToFront();
                                 if (d < 0) a.goBackSmart(w); else if (w.canGoForward()) w.goForward();
                                 w.setTranslationX(0);

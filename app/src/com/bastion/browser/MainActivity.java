@@ -104,8 +104,35 @@ public class MainActivity extends Activity implements SensorEventListener {
         protected boolean removeEldestEntry(java.util.Map.Entry<String, Bitmap> e) { return size() > 12; }
     };
 
-    void snapshotPage(WebView w, String url) {
+    /** Set while Safari's swipe has its picture over the page: the screen then shows the picture, not the page. */
+    long pageCoveredUntil;
+    /** Offline pages waiting to reload themselves when the connection comes back. */
+    final java.util.Map<WebView, android.net.ConnectivityManager.NetworkCallback> onlineWatch = new java.util.WeakHashMap<>();
+
+    void snapshotPage(final WebView w, final String url) {
         if (w.getWidth() == 0 || w.getHeight() == 0 || !w.isShown()) return;
+        // Straight from the screen (PixelCopy) when the page is plainly on it: drawing a WebView into a bitmap by hand
+        // re-renders the page in software and made tapping a link hitch for a moment.
+        if (overlays.isEmpty() && w.getTranslationX() == 0 && System.currentTimeMillis() > pageCoveredUntil) {
+            try {
+                int[] loc = new int[2];
+                w.getLocationInWindow(loc);
+                final Bitmap b = Bitmap.createBitmap(Math.max(1, w.getWidth() / 2), Math.max(1, w.getHeight() / 2), Bitmap.Config.RGB_565);
+                android.view.PixelCopy.request(getWindow(), new android.graphics.Rect(loc[0], loc[1], loc[0] + w.getWidth(), loc[1] + w.getHeight()), b,
+                        new android.view.PixelCopy.OnPixelCopyFinishedListener() {
+                            public void onPixelCopyFinished(int result) {
+                                if (result == android.view.PixelCopy.SUCCESS && !Features.blank(b)) pageShots.put(url, b);
+                                else drawPage(w, url);
+                            }
+                        }, ui);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        drawPage(w, url);
+    }
+
+    private void drawPage(WebView w, String url) {
+        if (w.getWidth() == 0 || w.getHeight() == 0) return;
         try {
             float sc = 0.5f;
             Bitmap b = Bitmap.createBitmap((int) (w.getWidth() * sc), (int) (w.getHeight() * sc), Bitmap.Config.RGB_565);
@@ -152,6 +179,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     final List<View> overlays = new ArrayList<>();
 
     boolean wide, inPip;
+    /** The screen size Tern last laid itself out for (dp), so a change that isn't a new size doesn't rebuild. */
+    private int cfgW, cfgH, cfgDpi;
     Boolean tabletopManual;
     float hingeAngle = 180f;
     boolean hasHinge;
@@ -226,6 +255,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         hasHinge = hinge != null;
 
         wide = isWideNow();
+        cfgW = getResources().getConfiguration().screenWidthDp;
+        cfgH = getResources().getConfiguration().screenHeightDp;
+        cfgDpi = getResources().getConfiguration().densityDpi;
         Store.Space s = store.space();
         Store.Tab cur = s.current();
         paneTab[0] = cur.id;
@@ -384,6 +416,12 @@ public class MainActivity extends Activity implements SensorEventListener {
     public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         if (store.theme == 0 && resolveDark() != Ui.dark) { applyTheme(); return; }
+        // Connecting a keyboard, a mouse or a car (or a night-mode change Tern ignores) doesn't change the screen:
+        // rebuilding the toolbars then only threw away what you were typing in the address field.
+        if (c.screenWidthDp == cfgW && c.screenHeightDp == cfgH && c.densityDpi == cfgDpi) return;
+        cfgW = c.screenWidthDp;
+        cfgH = c.screenHeightDp;
+        cfgDpi = c.densityDpi;
         boolean w = isWideNow();
         boolean changed = w != wide || landscape != isLandscapeNow();
         // Folding or unfolding: keep every tab, scroll position and video alive and just re-flow the chrome.
@@ -638,10 +676,16 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     void goBackSmart(WebView w) {
+        int steps = backSteps(w);
+        if (steps < 0) w.goBackOrForward(steps);
+    }
+
+    /** How far back "back" really goes (skipping redirect hops, so you don't bounce forward again); 0 if it can't. */
+    int backSteps(WebView w) {
         android.webkit.WebBackForwardList h = w.copyBackForwardList();
         int i = h.getCurrentIndex() - 1;
         while (i > 0 && h.getItemAtIndex(i) != null && REDIRECTOR.matcher(h.getItemAtIndex(i).getUrl()).find()) i--;
-        if (i >= 0) w.goBackOrForward(i - h.getCurrentIndex());
+        return i >= 0 ? i - h.getCurrentIndex() : 0;
     }
 
     /** Swipe the bar: change tab with a little slide so it's clear which way you went. */
@@ -2165,7 +2209,14 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (w0 != null && w0.getScrollY() > 0) savedScroll.put(id, w0.getScrollY());
         sleptState.remove(id);
         WebView w = webviews.remove(id);
-        if (w != null) { detach(w); w.destroy(); }
+        if (w != null) {
+            // a closed tab no longer waits to reload itself when you're back online
+            android.net.ConnectivityManager.NetworkCallback cb = onlineWatch.remove(w);
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cb != null && cm != null) try { cm.unregisterNetworkCallback(cb); } catch (Exception ignored) {}
+            detach(w);
+            w.destroy();
+        }
         stats.remove(id);
         pageHosts.remove(id);
     }
@@ -2673,9 +2724,11 @@ public class MainActivity extends Activity implements SensorEventListener {
                         : code == ERROR_FAILED_SSL_HANDSHAKE ? hostName + " couldn't set up a secure connection."
                         : code == ERROR_REDIRECT_LOOP ? hostName + " keeps redirecting in a loop. Clearing its cookies (page menu › Fix this site) usually helps."
                         : hostName + " couldn't be loaded" + (desc.startsWith("net::") ? " (" + desc.substring(5) + ")." : ".");
+                // the buttons wear your style's colour (Samsung blue, Material purple, Nothing red…), not always Safari's blue
+                String ac = String.format("#%06x", accent() & 0xFFFFFF), onAc = String.format("#%06x", Ui.ON_ACCENT & 0xFFFFFF);
                 String page = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>" + android.text.TextUtils.htmlEncode(hostName) + "</title><style>body{font-family:system-ui,sans-serif;margin:0;padding:15vh 28px;background:" + (Ui.dark ? "#000;color:#fff" : "#f2f2f7;color:#000")
                         + "}h1{font-size:24px;margin:0 0 10px}p{color:" + (Ui.dark ? "#a1a1a6" : "#6d6d72") + ";line-height:1.45;font-size:16px}a{display:block;text-align:center;text-decoration:none;font-weight:600;padding:14px;border-radius:14px;margin-top:12px;font-size:16px}"
-                        + ".p{background:#0a84ff;color:#fff}.s{background:" + (Ui.dark ? "#1c1c1e" : "#fff") + ";color:#0a84ff}</style><h1>Can't open this page</h1><p>" + android.text.TextUtils.htmlEncode(why) + "</p>"
+                        + ".p{background:" + ac + ";color:" + onAc + "}.s{background:" + (Ui.dark ? "#1c1c1e" : "#fff") + ";color:" + ac + "}</style><h1>Can't open this page</h1><p>" + android.text.TextUtils.htmlEncode(why) + "</p>"
                         + "<a class=p href='" + android.text.TextUtils.htmlEncode(bad) + "'>Try again</a>"
                         + "<a class=s href='https://web.archive.org/web/2/" + android.text.TextUtils.htmlEncode(bad) + "'>See an archived copy</a>"
                         + "<a class=s href='" + android.text.TextUtils.htmlEncode(store.engineUrl() + Uri.encode(hostName)) + "'>Search for " + android.text.TextUtils.htmlEncode(hostName) + "</a>";
@@ -2686,14 +2739,26 @@ public class MainActivity extends Activity implements SensorEventListener {
             view.loadDataWithBaseURL("https://" + Ui.host(failed) + "/", extras.offlinePage(failed), "text/html", "UTF-8", failed);
             // back online: load the page again by itself
             final WebView fv = view;
+            // one watcher per page: each failed load used to add another, and they piled up until you were online
+            android.net.ConnectivityManager.NetworkCallback had = onlineWatch.remove(fv);
+            if (had != null && cm != null) try { cm.unregisterNetworkCallback(had); } catch (Exception ignored) {}
             if (cm != null) try {
-                cm.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
+                android.net.ConnectivityManager.NetworkCallback cb = new android.net.ConnectivityManager.NetworkCallback() {
                     public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities c) {
                         if (!c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return;
                         try { cm.unregisterNetworkCallback(this); } catch (Exception ignored) {}
-                        ui.post(new Runnable() { public void run() { if (fv.getParent() != null) { fv.loadUrl(failed); panels.flash("Back online"); } } });
+                        final android.net.ConnectivityManager.NetworkCallback me = this;
+                        ui.post(new Runnable() {
+                            public void run() {
+                                if (onlineWatch.get(fv) == me) onlineWatch.remove(fv); else return;   // replaced by a newer failure
+                                // only if the tab is still open and still showing the offline page
+                                if (fv.getParent() != null && webviews.containsValue(fv) && (fv.getUrl() == null || Ui.host(fv.getUrl()).equals(Ui.host(failed)))) { fv.loadUrl(failed); panels.flash("Back online"); }
+                            }
+                        });
                     }
-                });
+                };
+                onlineWatch.put(fv, cb);
+                cm.registerDefaultNetworkCallback(cb);
             } catch (Exception ignored) {}
         }
 
@@ -3050,6 +3115,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onTrimMemory(level);
         if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level != android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
                 && level != android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE && level != android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE) return;
+        // the pictures kept for Safari's swipe back are only a nicety (it falls back to the page's name)
+        pageShots.clear();
         for (String id : new ArrayList<>(webviews.keySet())) {
             if (id.equals(paneTab[0]) || id.equals(paneTab[1]) || Boolean.TRUE.equals(mediaPlaying.get(id)) || dirtyTabs.contains(id)) continue;
             Store.Tab pt = store.findTab(id);

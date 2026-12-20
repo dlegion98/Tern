@@ -85,7 +85,9 @@ final class Updater {
     /** On opening the app: at most every 6 hours, and only if automatic updates are on. */
     void autoCheck() {
         if (!auto()) { if (ready() != null) offer(); return; }
-        if (System.currentTimeMillis() - p().getLong("checked", 0) < 6 * 3600000L) { if (ready() != null) offer(); return; }
+        // after a check that failed (offline, a train tunnel) try again in half an hour rather than waiting six
+        long wait = p().getString("err", "").isEmpty() ? 6 * 3600000L : 30 * 60000L;
+        if (System.currentTimeMillis() - p().getLong("checked", 0) < wait) { if (ready() != null) offer(); return; }
         check(false);
     }
 
@@ -313,6 +315,9 @@ final class Updater {
                         .setContentIntent(pi).setAutoCancel(true);
                 nm.notify(4711, b.build());
                 c.getSharedPreferences("updates", 0).edit().remove("file").remove("readyCode").remove("readyName").remove("err").apply();
+                // the installed APK isn't needed any more: free its space now rather than at the next download
+                File[] left = new File(c.getCacheDir(), "update").listFiles();
+                if (left != null) for (File f : left) f.delete();
             } catch (Exception ignored) {}
         }
     }
