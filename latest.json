@@ -1,0 +1,21 @@
+{
+  "versionCode": 95,
+  "versionName": "6.1",
+  "sha256": "b86f453f7a32a2cf3f34aaa84aeb4c28491608afd6e07544a8074ca481d91913",
+  "apk": "https://raw.githubusercontent.com/dlegion98/tern/updates/Tern.apk",
+  "notes": [
+    "iOS style: tapping a link no longer hitches while Tern saves a picture of the page you're leaving",
+    "iOS style: swipe back shows the right page even after a sign-in or tracking-link hop",
+    "iOS style: a second finger during swipe back springs the page back, and quick flicks register more reliably",
+    "Scroll to the end of a page and the toolbar comes back, like Safari",
+    "Connecting or disconnecting a keyboard no longer resets the toolbar or what you were typing",
+    "Pages waiting to reload when you're back online no longer pile up, and closed tabs stop waiting",
+    "Swipe-back pictures are let go when your phone runs low on memory",
+    "Tab close buttons in the tab overview are easier to hit",
+    "Sheets follow your finger from the start when you drag them down, with no jump",
+    "The Undo countdown line shows even with Reduce motion on",
+    "The \"Can't open this page\" screen uses your style's colour",
+    "After a failed update check (offline), Tern tries again in 30 minutes instead of 6 hours",
+    "The downloaded update file is deleted once the update is installed"
+  ]
+}
