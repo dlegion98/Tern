@@ -1765,9 +1765,10 @@ final class Panels {
         // back / forward fade when there's nowhere to go
         WebView nw = a.currentWebView();
         MainActivity.Opener ro = navBack.isEmpty() ? null : a.returnOpener();
-        boolean cb = nw != null && (nw.canGoBack() || ro != null), cf = nw != null && nw.canGoForward();
+        Store.Tab ot = ro == null && !navBack.isEmpty() ? a.openerTab() : null;
+        boolean cb = nw != null && (nw.canGoBack() || ro != null || ot != null), cf = nw != null && nw.canGoForward();
         String backTo = ro == null ? null : ro.label;
-        for (View v : navBack) { v.setAlpha(cb ? 1f : 0.32f); v.setContentDescription(ro != null ? (backTo == null ? "Back to the app" : "Back to " + backTo) : cb ? "Back" : "Back (nothing to go back to)"); }
+        for (View v : navBack) { v.setAlpha(cb ? 1f : 0.32f); v.setContentDescription(ro != null ? (backTo == null ? "Back to the app" : "Back to " + backTo) : ot != null ? "Back to " + Ui.prettyName(ot.title, ot.url) : cb ? "Back" : "Back (nothing to go back to)"); }
         for (View v : navFwd) v.setAlpha(cf ? 1f : 0.32f);
         if (pageTitle != null) pageTitle.setText(t == null || Store.HOME.equals(url) ? "New tab" : Ui.prettyName(t.title, t.url));
         if (ttTitle != null) {
@@ -3253,6 +3254,8 @@ final class Panels {
         });
         in.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             public boolean onEditorAction(TextView v, int id, KeyEvent e) {
+                // a hardware keyboard's Enter arrives twice (key down and key up): act once
+                if (e != null && e.getAction() != KeyEvent.ACTION_DOWN) return true;
                 String q = in.getText().toString().trim();
                 if (q.isEmpty()) return true;
                 a.removeOverlay(wrap);
@@ -4037,10 +4040,10 @@ final class Panels {
         sp.edit().putString("seenVersion", v).apply();
         if (!force && (seen.isEmpty() || seen.equals(v) || !sp.getBoolean("showWhatsNew", true))) return;   // first install, nothing new, or turned off
         String[][] items = {
-                {"Smoother swipe back", "In the iOS style, tapping a link no longer hitches while Tern keeps a picture of the page you're leaving. Swiping back shows the right page even after a sign-in or tracking hop, and putting a second finger down springs the page back."},
-                {"Toolbar at the end of a page", "Scroll to the bottom of a page and the toolbar comes back, like Safari, so the next tap is under your thumb."},
-                {"Steadier and lighter", "Connecting a keyboard no longer resets the toolbar (or what you were typing), pages waiting to reload when you're back online no longer pile up, and swipe-back pictures are let go when your phone is short of memory."},
-                {"Small things", "Tab close buttons are easier to hit, sheets follow your finger without a jump, the Undo countdown shows with Reduce motion on, the \"Can't open this page\" screen wears your style's colour, and update checks retry sooner after you were offline."}};
+                {"Back takes you where you were", "On the first page of a tab you opened from a link, Back (the gesture, the toolbar button or the keyboard) closes it and returns to the tab you came from, like Safari, with Undo if you didn't mean it. Sign-in pop-ups open next to their page and bring you straight back when they finish."},
+                {"Email, phone and map links", "Hold an email address, phone number or address on a page to send an email, call, text, open it in Maps or copy it. Typing mailto:, tel: or geo: in the address bar opens the right app, and addresses like example.com?q=1 are no longer searched for."},
+                {"Better with a keyboard", "Enter in Find in page goes to the next match instead of skipping one (Shift+Enter goes back), Enter in the address bar loads once, and there are new shortcuts: Ctrl+[ and Ctrl+] for back and forward, Ctrl+N for a new tab, Ctrl+Shift+N for a private tab, and Ctrl+Page Up / Page Down to change tab."},
+                {"Small things", "Pull to refresh keeps turning until the page is back, the Undo bar waits while your finger is on it, Find in page closes when you switch tab, dismissing a location request no longer leaves the page waiting, and a page that runs out of memory in the background no longer takes another tab's page with it."}};
         LinearLayout c = Ui.col(a);
         c.addView(Ui.text(a, "What's new in Tern " + v, 20, Ui.TEXT, true));
         for (String[] it : items) {
@@ -5978,6 +5981,11 @@ final class Panels {
     private View findWrap;
     private WebView findWeb;
 
+    /** Switched tab with Find open: its matches belong to the other page, so the bar goes too. */
+    void closeFindIfStale() {
+        if (findWrap != null && findWeb != a.currentWebView() && a.overlays.contains(findWrap)) a.removeOverlayNow(findWrap);
+    }
+
     void findBar() {
         final WebView w = a.currentWebView();
         if (w == null) return;
@@ -6024,7 +6032,12 @@ final class Panels {
             public void afterTextChanged(Editable e) { lastFind = e.toString(); w.findAllAsync(e.toString()); }
         });
         in.setOnEditorActionListener(new TextView.OnEditorActionListener() {   // the keyboard's search key: next match
-            public boolean onEditorAction(TextView v, int id, KeyEvent e) { w.findNext(true); return true; }
+            public boolean onEditorAction(TextView v, int id, KeyEvent e) {
+                // Enter on a keyboard comes as key down and key up: one press, one match (Shift+Enter goes back)
+                if (e != null && e.getAction() != KeyEvent.ACTION_DOWN) return true;
+                w.findNext(e == null || !e.isShiftPressed());
+                return true;
+            }
         });
         click(up, new Runnable() { public void run() { a.hideKeyboard(); w.findNext(false); } });
         click(down, new Runnable() { public void run() { a.hideKeyboard(); w.findNext(true); } });
@@ -6057,8 +6070,15 @@ final class Panels {
         final WebView.HitTestResult r = w.getHitTestResult();
         if (r == null) return false;
         final int type = r.getType();
+        // email addresses, phone numbers and addresses: what you'd want to do with them, not a web-link menu
+        if (type == WebView.HitTestResult.EMAIL_TYPE) { contactMenu("mailto:", r.getExtra()); return true; }
+        if (type == WebView.HitTestResult.PHONE_TYPE) { contactMenu("tel:", r.getExtra()); return true; }
+        if (type == WebView.HitTestResult.GEO_TYPE) { contactMenu("geo:", r.getExtra()); return true; }
         if (type == WebView.HitTestResult.SRC_ANCHOR_TYPE) {
             String href = r.getExtra();
+            String low = href == null ? "" : href.toLowerCase(Locale.ROOT);
+            for (String sc : new String[]{"mailto:", "tel:", "sms:", "geo:"})
+                if (low.startsWith(sc)) { contactMenu(sc, href.substring(sc.length())); return true; }
             // like Lens: holding a link previews it; the full menu is one tap away inside the preview
             if (peekOnHold() && href != null && href.startsWith("http")) peek(href); else showLinkMenu(href, null);
             return true;
@@ -6080,6 +6100,44 @@ final class Panels {
             return true;
         }
         return false;
+    }
+
+    /** Holding an email address, phone number or map address: send / call / open in Maps, copy, share. */
+    private void contactMenu(final String scheme, String raw) {
+        if (raw == null) return;
+        String v = Uri.decode(raw);
+        // "a@b.com?subject=…" or "tel:+1 555;ext=2": the part you'd copy is before the extras
+        final String value = (scheme.equals("geo:") ? v : v.replaceFirst("[?;].*$", "")).trim();
+        if (value.isEmpty()) return;
+        final boolean mail = scheme.equals("mailto:"), phone = scheme.equals("tel:"), sms = scheme.equals("sms:");
+        final String target = scheme.equals("geo:") && !v.matches("^-?[0-9.]+,-?[0-9.].*") ? "geo:0,0?q=" + Uri.encode(v) : scheme + raw;
+        final LinearLayout c = Ui.col(a);
+        final View[] holder = new View[1];
+        TextView head = Ui.single(Ui.text(a, value, 16, Ui.TEXT, true));
+        head.setPadding(Ui.dp(8), 0, Ui.dp(8), Ui.dp(10));
+        c.addView(head);
+        final Runnable open = new Runnable() {
+            public void run() {
+                try {
+                    a.suppressLock = true;
+                    a.startActivity(new Intent(mail ? Intent.ACTION_SENDTO : phone ? Intent.ACTION_DIAL : Intent.ACTION_VIEW, Uri.parse(target)));
+                } catch (Exception e) { flash("No app can open this"); }
+            }
+        };
+        String openLabel = mail ? "Send email" : phone ? "Call" : sms ? "Send message" : "Open in Maps";
+        int openIcon = scheme.equals("geo:") ? R.drawable.ic_forward : R.drawable.ic_share;
+        c.addView(actionRow(openIcon, openLabel, null, new Runnable() { public void run() { a.removeOverlay(holder[0]); open.run(); } }));
+        if (phone) c.addView(actionRow(R.drawable.ic_share, "Send message", null, new Runnable() {
+            public void run() {
+                a.removeOverlay(holder[0]);
+                try { a.suppressLock = true; a.startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse("sms:" + Uri.encode(value)))); } catch (Exception e) { flash("No app can send messages"); }
+            }
+        }));
+        c.addView(actionRow(R.drawable.ic_copy, mail ? "Copy email address" : phone || sms ? "Copy number" : "Copy address", null, new Runnable() {
+            public void run() { a.removeOverlay(holder[0]); a.copy(value); }
+        }));
+        c.addView(actionRow(R.drawable.ic_share, "Share", null, new Runnable() { public void run() { a.removeOverlay(holder[0]); a.share(value, null); } }));
+        holder[0] = sheet(c);
     }
 
     private void showLinkMenu(final String link, final String img) {
@@ -7098,7 +7156,28 @@ final class Panels {
         tf.addView(timer, Ui.flp(-1, Ui.dp(2), Gravity.BOTTOM));
         bar.setClipToOutline(true);
         a.chipLayer.removeView(bar);
-        FrameLayout holderF = new FrameLayout(a);
+        // while your finger rests on it (reaching for Undo, reading a long message) the countdown waits
+        final long[] endsAt = {System.currentTimeMillis() + life};
+        final long[] left = {0};
+        final Runnable[] expire = new Runnable[1];
+        FrameLayout holderF = new FrameLayout(a) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent e) {
+                int ac = e.getActionMasked();
+                if (ac == MotionEvent.ACTION_DOWN && left[0] == 0) {
+                    left[0] = Math.max(1, endsAt[0] - System.currentTimeMillis());
+                    a.ui.removeCallbacks(expire[0]);
+                    timer.animate().cancel();
+                } else if ((ac == MotionEvent.ACTION_UP || ac == MotionEvent.ACTION_CANCEL) && left[0] > 0) {
+                    long rest = Math.max(left[0], 2500);   // a moment more to read once you let go
+                    left[0] = 0;
+                    endsAt[0] = System.currentTimeMillis() + rest;
+                    timer.animate().scaleX(0f).setDuration(rest).setInterpolator(new android.view.animation.LinearInterpolator()).start();
+                    a.ui.postDelayed(expire[0], rest);
+                }
+                return super.dispatchTouchEvent(e);
+            }
+        };
         holderF.addView(bar, new FrameLayout.LayoutParams(-1, -2));
         holderF.addView(tf, new FrameLayout.LayoutParams(-1, -1));
         holderF.setClipToOutline(true);
@@ -7110,13 +7189,14 @@ final class Panels {
         timer.animate().scaleX(0f).setDuration(life).setInterpolator(new android.view.animation.LinearInterpolator()).start();
         final View sb = holderF;
         Gestures.swipeAway(holderF, new Runnable() { public void run() { if (snack == sb) snack = null; MainActivity.detach(sb); } });
-        a.ui.postDelayed(new Runnable() {
+        expire[0] = new Runnable() {
             public void run() {
                 if (snack != sb) return;
                 snack = null;
                 sb.animate().alpha(0f).translationY(Ui.dp(12)).setDuration(Ui.d(200)).withEndAction(new Runnable() { public void run() { MainActivity.detach(sb); } }).start();
             }
-        }, life);
+        };
+        a.ui.postDelayed(expire[0], life);
     }
 
     private float pullY;
@@ -7163,7 +7243,11 @@ final class Panels {
                 if (go) {
                     w.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
                     w.reload();
-                    if (pullIcon != null) pullIcon.animate().rotationBy(360).setDuration(Ui.d(500)).withEndAction(new Runnable() { public void run() { hidePull(); } }).start();
+                    // like Safari: the arrow keeps turning until the page has come back (at most ~8 s), not one fixed spin
+                    if (pullView != null) {
+                        pullView.animate().translationY(Ui.dp(28)).setDuration(Ui.d(200)).start();
+                        spinPull(w, pullIcon, System.currentTimeMillis());
+                    }
                 } else hidePull();
                 break;
             }
@@ -7183,6 +7267,24 @@ final class Panels {
         pullView.setAlpha(Math.min(1f, dist / Ui.dp(60)));
         pullIcon.setRotation(dist * 2.5f);
         pullIcon.setColorFilter(ready ? a.accent() : Ui.TEXT2, android.graphics.PorterDuff.Mode.SRC_IN);
+    }
+
+    private void spinPull(final WebView w, final ImageView icon, final long since) {
+        if (icon == null || icon != pullIcon || pullView == null) return;
+        icon.setColorFilter(a.accent(), android.graphics.PorterDuff.Mode.SRC_IN);
+        icon.animate().rotationBy(360).setDuration(700).setInterpolator(new android.view.animation.LinearInterpolator())
+                .withEndAction(new Runnable() {
+                    public void run() {
+                        long t = System.currentTimeMillis() - since;
+                        boolean loading = w.getProgress() < 100 && w.getParent() != null;
+                        if ((loading || t < 600) && t < 8000) spinPull(w, icon, since);
+                        else if (icon == pullIcon && pullView != null) {
+                            final View pv = pullView;
+                            pullView = null;
+                            pv.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(Ui.d(180)).withEndAction(new Runnable() { public void run() { MainActivity.detach(pv); } }).start();
+                        }
+                    }
+                }).start();
     }
 
     private void hidePull() {

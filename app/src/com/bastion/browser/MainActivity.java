@@ -486,7 +486,26 @@ public class MainActivity extends Activity implements SensorEventListener {
         Opener o = cur == null ? null : openers.get(cur.id);
         if (o != null && w != null && w.copyBackForwardList().getCurrentIndex() <= o.base) { returnToApp(cur, o); return; }
         if (w != null && w.canGoBack()) { goBackSkippingRedirects(w); return; }
+        if (backToOpenerTab()) return;
         leaveApp();
+    }
+
+    /** The tab the current one was opened from, when Back has no page left to go to in this tab; else null. */
+    Store.Tab openerTab() {
+        Store.Tab cur = currentTab();
+        WebView w = currentWebView();
+        if (cur == null || cur.pinned || dirtyTabs.contains(cur.id) || Store.HOME.equals(cur.url) || (w != null && w.canGoBack())) return null;
+        Store.Tab from = store.findTab(openedBy.get(cur.id));
+        Store.Space cs = store.spaceOf(cur);
+        return from != null && from != cur && cs != null && cs.tabs.contains(from) ? from : null;
+    }
+
+    /** Safari / Chrome: Back on the first page of a tab you opened from a link closes it and returns to where you were (with Undo). */
+    boolean backToOpenerTab() {
+        Store.Tab cur = currentTab();
+        if (cur == null || openerTab() == null) return false;
+        closeTab(cur, false);
+        return true;
     }
 
     /** The opener of the current tab, when going back now would return to the app that sent the link. */
@@ -503,6 +522,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         Opener o = returnOpener();
         if (o != null) { returnToApp(currentTab(), o); return; }
         if (w != null && w.canGoBack()) goBackSmart(w);
+        else backToOpenerTab();
     }
 
     private long lastBackAt;
@@ -1752,7 +1772,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         } else paneTab[0] = t.id;
         boolean changed = leaving != t;
         layoutChrome();
-        if (changed) switchFlourish();
+        if (changed) { switchFlourish(); panels.closeFindIfStale(); }
     }
 
     Store.Tab openTab(String url, boolean background) {
@@ -1936,6 +1956,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     void closeTab(Store.Tab t, boolean quiet) {
         openers.remove(t.id);
         mediaPlaying.remove(t.id);
+        dirtyTabs.remove(t.id);
         ui.post(new Runnable() { public void run() { island.render(); } });
         Store.Space s = store.spaceOf(t);
         if (s == null) return;
@@ -2097,10 +2118,27 @@ public class MainActivity extends Activity implements SensorEventListener {
         refreshChrome();
     }
 
+    /** Addresses that belong to another app (email, phone, maps, Play Store) rather than to a web page. */
+    static boolean appScheme(String s) {
+        return s.matches("(?i)^(mailto:[^\\s]+|tel:[+0-9() .-]+|sms:[+0-9() .-]+.*|geo:[^\\s]+|market://\\S+|intent:\\S+)$");
+    }
+
     /** Navigates the current tab to text typed by the user (URL or search). */
     void go(String input) {
         if (panels != null) panels.clearDraft();
         String url = toUrl(input);
+        // typed "mailto:…" or "tel:…": hand it to the app for it, as tapping such a link does
+        if (appScheme(url)) {
+            try {
+                Intent i = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                i.addCategory(Intent.CATEGORY_BROWSABLE);
+                i.setComponent(null);
+                i.setSelector(null);
+                suppressLock = true;
+                startActivity(i);
+            } catch (Exception e) { toast("No app can open this"); }
+            return;
+        }
         Store.Tab t = currentTab();
         if (t == null) { openTab(url, false); return; }
         // already open in another tab? offer to switch instead of having it twice
@@ -2153,7 +2191,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             if (sc != null && !rest.isEmpty()) return sc[2] + Uri.encode(rest);
         }
         if (s.matches("(?i)^(https?|file|about|data|chrome|javascript):.*")) return s;
-        if (!s.contains(" ") && (s.matches("(?i)^[a-z0-9.-]+\\.[a-z]{2,}(:\\d+)?(/.*)?$") || s.matches("^(localhost|\\d{1,3}(\\.\\d{1,3}){3})(:\\d+)?(/.*)?$")))
+        if (appScheme(s)) return s;
+        // "example.com?q=1" and "example.com#top" are addresses too, not only "example.com/…"
+        if (!s.contains(" ") && (s.matches("(?i)^[a-z0-9.-]+\\.[a-z]{2,}(:\\d+)?([/?#].*)?$") || s.matches("^(localhost|\\d{1,3}(\\.\\d{1,3}){3})(:\\d+)?([/?#].*)?$")))
             return (s.startsWith("localhost") || s.matches("^\\d.*") ? "http://" : "https://") + s;
         return store.engineUrl() + Uri.encode(s) + store.engineSuffix();
     }
@@ -2764,9 +2804,18 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         @Override
         public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail d) {
-            destroyWebView(tab.id);
+            // only the tab whose page this is gets rebuilt; an old view (Peek, a replaced page) is just let go
+            final boolean mine = webviews.get(tab.id) == view;
+            final boolean shown = mine && view == currentWebView();
+            final boolean crashed = d != null && d.didCrash();
+            if (mine) destroyWebView(tab.id);
+            else { try { detach(view); view.destroy(); } catch (Exception ignored) {} }
             ui.post(new Runnable() {
-                public void run() { renderPanes(); toast("The page stopped responding and was reloaded"); }
+                public void run() {
+                    renderPanes();
+                    // a tab in the background reloads quietly when you go back to it
+                    if (shown) panels.flash(crashed ? "This page crashed and was reloaded" : "Reloaded this page to free up memory");
+                }
             });
             return true;
         }
@@ -2836,7 +2885,12 @@ public class MainActivity extends Activity implements SensorEventListener {
             if (s == null) s = store.space();
             Store.Tab t = new Store.Tab();
             t.url = "about:blank";
-            s.tabs.add(t);
+            // a pop-up (a sign-in window, "open in new window") sits right after the tab that opened it,
+            // and closing it brings you back there
+            int at = s.tabs.indexOf(tab);
+            if (at >= 0) s.tabs.add(at + 1, t); else s.tabs.add(t);
+            openedBy.put(t.id, tab.id);
+            extRt.onTabCreated(t);
             WebView nw = createWebView(t);
             WebView.WebViewTransport tr = (WebView.WebViewTransport) msg.obj;
             tr.setWebView(nw);
@@ -2847,7 +2901,9 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         @Override
         public void onCloseWindow(WebView window) {
-            closeTab(tab);
+            // the page closed its own window (a finished sign-in pop-up): no "Tab closed · Undo", just back to its opener
+            if (store.spaceOf(tab) == null) return;
+            if (tab.pinned || dirtyTabs.contains(tab.id)) closeTab(tab); else closeTab(tab, true);
         }
 
         @Override
@@ -2915,6 +2971,11 @@ public class MainActivity extends Activity implements SensorEventListener {
                             try { site.put("location", "block"); } catch (Exception ignored) {}
                             cb.invoke(origin, false, false);
                         }
+                    })
+                    // dismissed with Back or a tap outside: "not now" for this time (nothing saved), so the
+                    // page isn't left waiting for an answer that never comes
+                    .setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+                        public void onCancel(android.content.DialogInterface d) { cb.invoke(origin, false, false); }
                     }).show();
         }
     }

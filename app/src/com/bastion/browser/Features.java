@@ -335,6 +335,7 @@ final class Features {
         final View fp = p;
         find.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             public boolean onEditorAction(TextView v, int id, android.view.KeyEvent e) {
+                if (e != null && e.getAction() != android.view.KeyEvent.ACTION_DOWN) return true;   // keyboard Enter: once
                 String q = find.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
                 List<Store.Tab> hits = overviewTabs(s, q);
                 if (q.isEmpty() || hits.isEmpty()) return true;
@@ -596,6 +597,12 @@ final class Features {
                 case KeyEvent.KEYCODE_COMMA: a.panels.settingsPage(); return true;
                 case KeyEvent.KEYCODE_BACKSLASH: if (a.wide) a.toggleSplit(); return true;
                 case KeyEvent.KEYCODE_TAB: a.switchTabRelative(e.isShiftPressed() ? -1 : 1); return true;
+                case KeyEvent.KEYCODE_PAGE_UP: a.switchTabRelative(-1); return true;
+                case KeyEvent.KEYCODE_PAGE_DOWN: a.switchTabRelative(1); return true;
+                // Safari's ⌘[ and ⌘]: back and forward
+                case KeyEvent.KEYCODE_LEFT_BRACKET: a.toolbarBack(); return true;
+                case KeyEvent.KEYCODE_RIGHT_BRACKET: if (w != null && w.canGoForward()) w.goForward(); return true;
+                case KeyEvent.KEYCODE_N: if (e.isShiftPressed()) a.extras.openPrivateTab(Store.HOME); else a.newTab(); return true;
                 case KeyEvent.KEYCODE_EQUALS:
                 case KeyEvent.KEYCODE_PLUS: if (w != null) w.zoomIn(); return true;
                 case KeyEvent.KEYCODE_MINUS: if (w != null) w.zoomOut(); return true;
@@ -608,7 +615,8 @@ final class Features {
             }
         }
         if (e.isAltPressed() && w != null) {
-            if (k == KeyEvent.KEYCODE_DPAD_LEFT && w.canGoBack()) { w.goBack(); return true; }
+            // the same Back as the toolbar: skips redirect hops, and returns to the app that sent the link
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT && (w.canGoBack() || a.returnOpener() != null || a.openerTab() != null)) { a.toolbarBack(); return true; }
             if (k == KeyEvent.KEYCODE_DPAD_RIGHT && w.canGoForward()) { w.goForward(); return true; }
         }
         if (k == KeyEvent.KEYCODE_F5 && w != null) { w.reload(); return true; }
