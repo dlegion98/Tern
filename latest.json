@@ -1,0 +1,20 @@
+{
+  "versionCode": 96,
+  "versionName": "6.2",
+  "sha256": "6ec1118f4dd658bf340e17e5e3daca197f6ef1bd7f791b35d4ba39195727f08f",
+  "apk": "https://raw.githubusercontent.com/dlegion98/tern/updates/Tern.apk",
+  "notes": [
+    "Back on the first page of a tab opened from a link returns you to the tab you came from (with Undo), like Safari",
+    "Sign-in pop-ups open next to their page and bring you back to it when they close",
+    "Hold an email address, phone number or map address on a page to email, call, text, open in Maps or copy it",
+    "Typing mailto:, tel: or geo: in the address bar opens the right app; example.com?q=1 opens the site instead of searching",
+    "With a keyboard, Enter in Find in page no longer skips a match (Shift+Enter goes back) and Enter in the address bar loads once",
+    "New keyboard shortcuts: Ctrl+[ / Ctrl+] back and forward, Ctrl+N new tab, Ctrl+Shift+N private tab, Ctrl+Page Up / Page Down to change tab",
+    "Alt+Left now goes back the same way as the toolbar (skipping redirect hops, back to the app that sent the link)",
+    "Pull to refresh keeps spinning until the page has reloaded",
+    "The Undo bar's countdown pauses while your finger is on it",
+    "Find in page closes when you switch tab, so it never searches the wrong page",
+    "Dismissing a location request answers \"not now\", so the page isn't left waiting",
+    "A page that crashes or runs out of memory in the background no longer closes another tab's page, and reloads quietly"
+  ]
+}
